@@ -19,7 +19,7 @@
 	flex: none;
 	width: 1.45em;
 	height: 1.45em;
-	background-color: currentColor;
+	background-color: var(--color-brand);
 	-webkit-mask: url('../../assets/curse-modrith-icon.png') center / contain no-repeat;
 	mask: url('../../assets/curse-modrith-icon.png') center / contain no-repeat;
 }

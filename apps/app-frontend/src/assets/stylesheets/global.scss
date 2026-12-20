@@ -92,7 +92,6 @@ a {
 	color: inherit;
 	text-decoration: none;
 	-webkit-font-smoothing: antialiased;
-	will-change: filter;
 }
 
 .badge {
@@ -236,4 +235,11 @@ textarea {
 		color: var(--color-button-text);
 		opacity: 0.6;
 	}
+}
+
+
+.backdrop-blur,
+.backdrop-blur-sm {
+	-webkit-backdrop-filter: none !important;
+	backdrop-filter: none !important;
 }

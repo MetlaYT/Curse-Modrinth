@@ -3,8 +3,6 @@ import { ImportIcon, PlusIcon } from '@modrinth/assets'
 import { Button, defineMessages, IntlFormatted, useVIntl } from '@modrinth/ui'
 import { inject, onMounted, onUnmounted, ref } from 'vue'
 
-import curseModrithIcon from '../../assets/curse-modrith-icon.png'
-
 const showCreationModal = inject<() => void>('showCreationModal')
 const showImportModal = inject<() => void>('showImportModal')
 
@@ -89,11 +87,7 @@ onUnmounted(() => {
 					aria-hidden="true"
 				/>
 				<div class="flex size-[6.25rem] items-center justify-center rounded-[1.4rem] bg-[#161a1d] shadow-lg">
-					<img
-						:src="curseModrithIcon"
-						alt=""
-						class="pointer-events-none size-[85%] object-contain"
-					/>
+					<span class="welcome-logo-mark pointer-events-none" aria-hidden="true" />
 				</div>
 				<div class="flex flex-col items-center gap-2">
 					<h1 class="m-0 flex items-center gap-2 text-2xl font-semibold leading-8 text-contrast">
@@ -154,5 +148,14 @@ onUnmounted(() => {
 	mask-image: radial-gradient(ellipse at center, black 10%, transparent 68%);
 	-webkit-mask-repeat: no-repeat;
 	mask-repeat: no-repeat;
+}
+
+.welcome-logo-mark {
+	display: block;
+	width: 85%;
+	height: 85%;
+	background-color: var(--color-brand);
+	-webkit-mask: url('../../assets/curse-modrith-icon.png') center / contain no-repeat;
+	mask: url('../../assets/curse-modrith-icon.png') center / contain no-repeat;
 }
 </style>
