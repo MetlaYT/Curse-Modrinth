@@ -162,7 +162,7 @@
     "message": "Gem nametag"
   },
   "app.appearance-settings.minimize-launcher.description": {
-    "message": "Minimér Curse Modrith når Minecraft starter."
+    "message": "Minimér Curse Modrinth når Minecraft starter."
   },
   "app.appearance-settings.minimize-launcher.title": {
     "message": "Minimer app"
@@ -708,13 +708,13 @@
     "message": "Slå til"
   },
   "app.update-popup.body.download-complete": {
-    "message": "Curse Modrith v{version} er færdig med at download. Genindlæs for at opdatere nu, eller automatisk når du lukker Curse Modrith."
+    "message": "Curse Modrinth v{version} er færdig med at download. Genindlæs for at opdatere nu, eller automatisk når du lukker Curse Modrinth."
   },
   "app.update-popup.body.linux": {
-    "message": "Curse Modrith v{version} er nu tilgængelig. Brug din pakke-manager til at opdatere for de nyeste features og fejlrettelser!"
+    "message": "Curse Modrinth v{version} er nu tilgængelig. Brug din pakke-manager til at opdatere for de nyeste features og fejlrettelser!"
   },
   "app.update-popup.body.metered": {
-    "message": "Curse Modrith v{version} er nu tilgængelig! Siden du er på et begrænset netværk, vi downloadede den ikke automatisk."
+    "message": "Curse Modrinth v{version} er nu tilgængelig! Siden du er på et begrænset netværk, vi downloadede den ikke automatisk."
   },
   "app.update-popup.changelog": {
     "message": "Ændringslog"

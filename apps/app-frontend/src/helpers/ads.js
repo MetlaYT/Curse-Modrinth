@@ -1,4 +1,4 @@
-// Ads have been removed from Curse Modrith.
+// Ads have been removed from Curse Modrinth.
 // These exports stay as safe no-ops so older callers never fail.
 
 export async function init_ads_window() {}

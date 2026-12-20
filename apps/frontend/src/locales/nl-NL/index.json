@@ -3810,7 +3810,7 @@
     "message": "Permanent verwijder dit project van modrinth. Verwijderde projecten <emphasis>kunnen niet hersteld worden</emphasis> door modrinth of help medewerkers."
   },
   "project.settings.delete-project.description.2": {
-    "message": "Bestanden geüpload naar dit project zij actief gebruikt in modpacks op Modrith en kan nog steeds blijven bestaan"
+    "message": "Bestanden geüpload naar dit project zij actief gebruikt in modpacks op Modrinth en kan nog steeds blijven bestaan"
   },
   "project.settings.delete-project.title": {
     "message": "Verwijder project"

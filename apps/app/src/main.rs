@@ -122,9 +122,6 @@ fn main() {
             if env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
                 env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
             }
-            if env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none() {
-                env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
-            }
             if env::var_os("GDK_BACKEND").is_none() && env::var_os("DISPLAY").is_some() {
                 env::set_var("GDK_BACKEND", "x11");
             }
@@ -163,7 +160,7 @@ fn main() {
 
     let _log_guard = theseus::start_logger(&tauri_context.config().identifier);
 
-    tracing::info!("Initialized tracing subscriber. Loading Curse Modrith!");
+    tracing::info!("Initialized tracing subscriber. Loading Curse Modrinth!");
 
     let mut builder = tauri::Builder::default();
 
@@ -484,7 +481,7 @@ fn main() {
                     DialogBuilder::message()
                         .set_level(MessageLevel::Error)
                         .set_title("Initialization error")
-                        .set_text("Your Microsoft Edge WebView2 installation is corrupt.\n\nMicrosoft Edge WebView2 is required to run Curse Modrith.\n\nLearn how to repair it at https://support.modrinth.com/en/articles/8797765-corrupted-microsoft-edge-webview2-installation")
+                        .set_text("Your Microsoft Edge WebView2 installation is corrupt.\n\nMicrosoft Edge WebView2 is required to run Curse Modrinth.\n\nLearn how to repair it at https://support.modrinth.com/en/articles/8797765-corrupted-microsoft-edge-webview2-installation")
                         .alert()
                         .show()
                         .unwrap();

@@ -2,7 +2,7 @@
 	<Transition name="splash-fade" @after-leave="onAfterLeave">
 		<div v-if="!doneLoading" class="splash-screen" :class="`${theme.active}-mode`">
 			<div class="app-logo-wrapper" data-tauri-drag-region>
-				<CurseModrithLogo class="app-logo text-[2rem]" />
+				<CurseModrinthLogo class="app-logo text-[2rem]" />
 				<ProgressBar class="loading-bar" :progress="Math.min(loadingProgress, 100)" />
 				<span v-if="message">{{ message }}</span>
 			</div>
@@ -17,7 +17,7 @@
 import { injectLoadingState } from '@modrinth/ui'
 import { onMounted, ref, watch } from 'vue'
 
-import CurseModrithLogo from '@/components/brand/CurseModrithLogo.vue'
+import CurseModrinthLogo from '@/components/brand/CurseModrinthLogo.vue'
 import ProgressBar from '@/components/ui/ProgressBar.vue'
 import { useAppEvent } from '@/composables/use-app-event'
 import { useTheme } from '@/composables/use-theme.ts'

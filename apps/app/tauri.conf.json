@@ -55,7 +55,7 @@
 			}
 		]
 	},
-	"productName": "Curse Modrith",
+	"productName": "Curse Modrinth",
 	"version": "../app-frontend/package.json",
 	"mainBinaryName": "Modrinth App",
 	"identifier": "ModrinthApp",
@@ -77,7 +77,7 @@
 				"fullscreen": false,
 				"height": 800,
 				"resizable": true,
-				"title": "Curse Modrith",
+				"title": "Curse Modrinth",
 				"label": "main",
 				"width": 1280,
 				"minHeight": 700,

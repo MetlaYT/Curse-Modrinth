@@ -244,7 +244,7 @@ async fn run_credentials(
         let server_id = uuid::Uuid::new_v4().to_string();
         let session_join_url =
             if credentials.provider == MinecraftAccountProvider::ElyBy {
-                "https://authserver.ely.by/session/minecraft/join"
+                "https://authserver.ely.by/session/join"
             } else {
                 "https://sessionserver.mojang.com/session/minecraft/join"
             };

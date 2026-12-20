@@ -116,7 +116,7 @@ const unofficialTriggerWords = [
 	'mod rinth',
 	'rnodrinth',
 	'rinth',
-	'modrith',
+	'modrinth',
 	'official',
 	'verified',
 	'verification',

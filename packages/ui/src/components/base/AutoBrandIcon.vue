@@ -132,7 +132,7 @@ const services = [
 	},
 	{
 		icon: ModrinthIcon,
-		keywords: ['modrinth', 'mod rinth', 'modrith', 'mr'],
+		keywords: ['modrinth', 'mod rinth', 'modrinth', 'mr'],
 	},
 	{
 		icon: TwitterIcon,

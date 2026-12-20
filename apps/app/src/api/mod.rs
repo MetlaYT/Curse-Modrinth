@@ -53,7 +53,7 @@ impl Serialize for CommandError {
     where
         S: Serializer,
     {
-        tracing::warn!("{:?}", self.0);
+        tracing::warn!("{:#}", self.0);
 
         let mut state = serializer.serialize_struct("CommandError", 2)?;
         state.serialize_field("message", &format!("{:#}", self.0))?;

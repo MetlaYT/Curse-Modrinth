@@ -15,11 +15,11 @@ const { formatMessage } = useVIntl()
 const messages = defineMessages({
 	title: {
 		id: 'app.hosting.update-required.title',
-		defaultMessage: 'Curse Modrith update required',
+		defaultMessage: 'Curse Modrinth update required',
 	},
 	description: {
 		id: 'app.hosting.update-required.description',
-		defaultMessage: 'You need to update to use Modrinth Hosting through Curse Modrith',
+		defaultMessage: 'You need to update to use Modrinth Hosting through Curse Modrinth',
 	},
 	downloadToUpdate: {
 		id: 'app.hosting.update-required.download',

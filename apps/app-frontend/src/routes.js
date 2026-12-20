@@ -73,11 +73,6 @@ export default new createRouter({
 			},
 		},
 		{
-			path: '/ai',
-			name: 'AIAssistant',
-			component: () => import('@/pages/ai/Index.vue'),
-		},
-		{
 			path: '/skins',
 			name: 'Skin selector',
 			component: () => import('@/pages/Skins.vue'),

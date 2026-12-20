@@ -1,4 +1,4 @@
-name: Curse Modrith release
+name: Curse Modrinth release
 
 on:
   push:
@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: curse-modrith-release-${{ github.ref }}
+  group: curse-modrinth-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -139,12 +139,12 @@ jobs:
           mkdir -p archbuild/debroot arch-output
           dpkg-deb -x "$DEB" archbuild/debroot
           cat > archbuild/PKGBUILD <<EOF
-          pkgname=curse-modrith
+          pkgname=curse-modrinth
           pkgver=${VERSION}
           pkgrel=1
-          pkgdesc="Curse Modrith - Modrinth-based launcher with CurseForge support"
+          pkgdesc="Curse Modrinth - Modrinth-based launcher with CurseForge support"
           arch=('x86_64')
-          url="https://github.com/MetlaYT/Curse-Modrith"
+          url="https://github.com/MetlaYT/Curse-Modrinth"
           license=('GPL-3.0-or-later')
           depends=('gtk3' 'webkit2gtk-4.1' 'libayatana-appindicator' 'librsvg' 'hicolor-icon-theme')
           options=('!strip')
@@ -163,7 +163,7 @@ jobs:
             ls -la archbuild
             exit 1
           fi
-          cp "$ARCH_PKG" arch-output/Curse-Modrith_${VERSION}_x86_64.pkg.tar.zst
+          cp "$ARCH_PKG" arch-output/Curse-Modrinth_${VERSION}_x86_64.pkg.tar.zst
 
       - name: Prepare release assets and updates.json
         shell: bash
@@ -192,14 +192,14 @@ jobs:
             fi
           done
 
-          LINUX_ASSET="Curse-Modrith_${VERSION}_amd64.AppImage"
-          LINUX_TAR_ASSET="Curse-Modrith_${VERSION}_amd64.AppImage.tar.gz"
-          LINUX_SIG_ASSET="Curse-Modrith_${VERSION}_amd64.AppImage.tar.gz.sig"
-          LINUX_DEB_ASSET="Curse-Modrith_${VERSION}_amd64.deb"
-          LINUX_ARCH_ASSET="Curse-Modrith_${VERSION}_x86_64.pkg.tar.zst"
-          WINDOWS_EXE_ASSET="Curse-Modrith_${VERSION}_x64-setup.exe"
-          WINDOWS_ZIP_ASSET="Curse-Modrith_${VERSION}_x64-setup.nsis.zip"
-          WINDOWS_SIG_ASSET="Curse-Modrith_${VERSION}_x64-setup.nsis.zip.sig"
+          LINUX_ASSET="Curse-Modrinth_${VERSION}_amd64.AppImage"
+          LINUX_TAR_ASSET="Curse-Modrinth_${VERSION}_amd64.AppImage.tar.gz"
+          LINUX_SIG_ASSET="Curse-Modrinth_${VERSION}_amd64.AppImage.tar.gz.sig"
+          LINUX_DEB_ASSET="Curse-Modrinth_${VERSION}_amd64.deb"
+          LINUX_ARCH_ASSET="Curse-Modrinth_${VERSION}_x86_64.pkg.tar.zst"
+          WINDOWS_EXE_ASSET="Curse-Modrinth_${VERSION}_x64-setup.exe"
+          WINDOWS_ZIP_ASSET="Curse-Modrinth_${VERSION}_x64-setup.nsis.zip"
+          WINDOWS_SIG_ASSET="Curse-Modrinth_${VERSION}_x64-setup.nsis.zip.sig"
 
           cp "$APPIMAGE" "upload/$LINUX_ASSET"
           cp "$APPIMAGE_TAR" "upload/$LINUX_TAR_ASSET"
@@ -210,7 +210,7 @@ jobs:
           cp "$WINDOWS_ZIP" "upload/$WINDOWS_ZIP_ASSET"
           cp "$WINDOWS_SIG" "upload/$WINDOWS_SIG_ASSET"
 
-          BASE_URL="https://github.com/MetlaYT/Curse-Modrith/releases/download/${TAG}"
+          BASE_URL="https://github.com/MetlaYT/Curse-Modrinth/releases/download/${TAG}"
           export BASE_URL VERSION
           export LINUX_SIG="$(cat "$APPIMAGE_SIG")"
           export WINDOWS_SIG="$(cat "$WINDOWS_SIG")"
@@ -225,7 +225,7 @@ jobs:
           base = os.environ['BASE_URL']
           manifest = {
               'version': version,
-              'notes': f'Curse Modrith {version}',
+              'notes': f'Curse Modrinth {version}',
               'pub_date': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
               'platforms': {
                   'linux-x86_64': {
@@ -254,7 +254,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$RELEASE_TAG" \
-            --title "Curse Modrith ${RELEASE_TAG#v}" \
-            --notes "Curse Modrith ${RELEASE_TAG#v} — форк Modrinth App с поддержкой CurseForge." \
-            upload/*
+          if gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --clobber upload/*
+          else
+            gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" \
+              --title "Curse Modrinth ${RELEASE_TAG#v}" \
+              --notes "Curse Modrinth ${RELEASE_TAG#v} — форк Modrinth App с поддержкой CurseForge." \
+              upload/*
+          fi

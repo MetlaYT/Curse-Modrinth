@@ -165,7 +165,7 @@
     "message": "Hide nametag"
   },
   "app.appearance-settings.minimize-launcher.description": {
-    "message": "Minimize Curse Modrith when Minecraft starts."
+    "message": "Minimize Curse Modrinth when Minecraft starts."
   },
   "app.appearance-settings.minimize-launcher.title": {
     "message": "Minimize app"
@@ -207,7 +207,7 @@
     "message": "Home and content"
   },
   "app.behavior-settings.refocus-on-game-close.description": {
-    "message": "Bring Curse Modrith to the foreground when Minecraft exits."
+    "message": "Bring Curse Modrinth to the foreground when Minecraft exits."
   },
   "app.behavior-settings.refocus-on-game-close.title": {
     "message": "Refocus app when Minecraft closes"
@@ -516,7 +516,7 @@
     "message": "View instance"
   },
   "app.hosting.update-required.description": {
-    "message": "You need to update to use Modrinth Hosting through Curse Modrith"
+    "message": "You need to update to use Modrinth Hosting through Curse Modrinth"
   },
   "app.hosting.update-required.download": {
     "message": "Download to update"
@@ -525,7 +525,7 @@
     "message": "Excited Modrinth Bot"
   },
   "app.hosting.update-required.title": {
-    "message": "Curse Modrith update required"
+    "message": "Curse Modrinth update required"
   },
   "app.install.phase.downloading_content": {
     "message": "Downloading content"
@@ -1653,7 +1653,7 @@
     "message": "Oldest"
   },
   "app.settings.app-version": {
-    "message": "Curse Modrith {version}"
+    "message": "Curse Modrinth {version}"
   },
   "app.settings.default-instance-options.environment-variables.description": {
     "message": "Environment variables set when launching an instance."
@@ -2757,7 +2757,7 @@
     "message": "Ads make Modrinth possible and fund creator payouts. Our partners may store or access cookies in the app to personalize ads and measure performance. You can opt out or manage your preferences below."
   },
   "app.settings.privacy.discord-rich-presence.description": {
-    "message": "Show Curse Modrith as your current activity on Discord. This does not affect Rich Presence added to instances by mods. Requires an app restart."
+    "message": "Show Curse Modrinth as your current activity on Discord. This does not affect Rich Presence added to instances by mods. Requires an app restart."
   },
   "app.settings.privacy.discord-rich-presence.title": {
     "message": "Discord Rich Presence"
@@ -2796,7 +2796,7 @@
     "message": "Browse for an app directory"
   },
   "app.settings.resource-management.app-directory.description": {
-    "message": "Where Curse Modrith stores instances and other files. Changes take effect after restarting the app."
+    "message": "Where Curse Modrinth stores instances and other files. Changes take effect after restarting the app."
   },
   "app.settings.resource-management.app-directory.select": {
     "message": "Select a new app directory"
@@ -3366,7 +3366,7 @@
     "message": "Toggle on"
   },
   "app.survey.body": {
-    "message": "Would you mind answering a few questions about your experience with Curse Modrith?"
+    "message": "Would you mind answering a few questions about your experience with Curse Modrinth?"
   },
   "app.survey.footer": {
     "message": "This feedback will go directly to the Modrinth team and help guide future updates!"
@@ -3510,13 +3510,13 @@
     "message": "Synced resource packs"
   },
   "app.update-popup.body.download-complete": {
-    "message": "Curse Modrith v{version} has finished downloading. Reload to update now, or automatically when you close Curse Modrith."
+    "message": "Curse Modrinth v{version} has finished downloading. Reload to update now, or automatically when you close Curse Modrinth."
   },
   "app.update-popup.body.linux": {
-    "message": "Curse Modrith v{version} is available. Use your package manager to update for the latest features and fixes!"
+    "message": "Curse Modrinth v{version} is available. Use your package manager to update for the latest features and fixes!"
   },
   "app.update-popup.body.metered": {
-    "message": "Curse Modrith v{version} is available now! Since you're on a metered network, we didn't automatically download it."
+    "message": "Curse Modrinth v{version} is available now! Since you're on a metered network, we didn't automatically download it."
   },
   "app.update-popup.changelog": {
     "message": "Changelog"
@@ -3714,7 +3714,7 @@
     "message": "Unlink shared instance"
   },
   "installation-settings.unpublish-shared-instance.modal.admonition-body": {
-    "message": "This deletes the shared instance from Modrinth's servers. People using it in Curse Modrith will stop receiving updates, but your local instance and its content will stay on this device."
+    "message": "This deletes the shared instance from Modrinth's servers. People using it in Curse Modrinth will stop receiving updates, but your local instance and its content will stay on this device."
   },
   "installation-settings.unpublish-shared-instance.modal.admonition-header": {
     "message": "Unpublishing shared instance"

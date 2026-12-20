@@ -2,7 +2,7 @@
 import { ChevronLeftIcon, ChevronRightIcon, RightArrowIcon } from '@modrinth/assets'
 import { defineMessages, IconButton, useVIntl } from '@modrinth/ui'
 
-import CurseModrithLogo from '@/components/brand/CurseModrithLogo.vue'
+import CurseModrinthLogo from '@/components/brand/CurseModrinthLogo.vue'
 import { useRouter } from 'vue-router'
 
 import AppActionBar from './action-bar.vue'
@@ -35,7 +35,7 @@ const messages = defineMessages({
 		class="app-title-bar relative z-[2] flex bg-bg-raised pl-1 [grid-area:status] [.mac-traffic-lights_&]:pl-20"
 	>
 		<div data-tauri-drag-region class="flex min-w-0 flex-1 items-center overflow-hidden p-2">
-			<CurseModrithLogo class="text-[1.15rem] ml-2" />
+			<CurseModrinthLogo class="text-[1.15rem] ml-2" />
 			<div data-tauri-drag-region class="ml-2 flex shrink-0 items-center gap-2">
 				<IconButton
 					type="outlined"

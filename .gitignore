@@ -96,3 +96,8 @@ apps/frontend/src/public/robots.txt
 
 packages/tooling-config/script-utils/import-sort.js
 references/
+
+# Local runtime logs and databases
+*.log
+authlib-injector.log
+app.db

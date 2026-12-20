@@ -78,6 +78,7 @@ import UpdateToPlayModal from '@/components/ui/modal/UpdateToPlayModal.vue'
 import NavButton from '@/components/ui/NavButton.vue'
 import QuickInstanceSwitcher from '@/components/ui/QuickInstanceSwitcher.vue'
 import SharedInstanceInviteHandler from '@/components/ui/shared-instances/shared-instance-invite-handler/index.vue'
+import CurseModrinthIcon from '@/components/brand/CurseModrinthIcon.vue'
 import SourceSwitch from '@/components/ui/SourceSwitch.vue'
 import SplashScreen from '@/components/ui/SplashScreen.vue'
 import SurveyPopup from '@/components/ui/SurveyPopup.vue'
@@ -1468,16 +1469,16 @@ const updatePopupMessages = defineMessages({
 	},
 	meteredBody: {
 		id: 'app.update-popup.body.metered',
-		defaultMessage: `Curse Modrith v{version} is available now! Since you're on a metered network, we didn't automatically download it.`,
+		defaultMessage: `Curse Modrinth v{version} is available now! Since you're on a metered network, we didn't automatically download it.`,
 	},
 	downloadedBody: {
 		id: 'app.update-popup.body.download-complete',
-		defaultMessage: `Curse Modrith v{version} has finished downloading. Reload to update now, or automatically when you close Curse Modrith.`,
+		defaultMessage: `Curse Modrinth v{version} has finished downloading. Reload to update now, or automatically when you close Curse Modrinth.`,
 	},
 	linuxBody: {
 		id: 'app.update-popup.body.linux',
 		defaultMessage:
-			'Curse Modrith v{version} is available. Use your package manager to update for the latest features and fixes!',
+			'Curse Modrinth v{version} is available. Use your package manager to update for the latest features and fixes!',
 	},
 	reload: {
 		id: 'app.update-popup.reload',
@@ -1655,7 +1656,7 @@ async function checkUpdates() {
 async function checkLinuxUpdates() {
 	try {
 		const [response, currentVersion] = await Promise.all([
-			fetch('https://github.com/MetlaYT/Curse-Modrith/releases/latest/download/updates.json'),
+			fetch('https://github.com/MetlaYT/Curse-Modrinth/releases/latest/download/updates.json'),
 			getVersion(),
 		])
 		const updates = await response.json()
@@ -1744,7 +1745,7 @@ async function installUpdate() {
 setAppUpdateActions({
 	download: downloadAvailableUpdate,
 	install: installUpdate,
-	changelog: () => openUrl('https://github.com/MetlaYT/Curse-Modrith/releases'),
+	changelog: () => openUrl('https://github.com/MetlaYT/Curse-Modrinth/releases'),
 })
 
 async function openModrinthProjectLinkInApp(parsed) {
@@ -1929,13 +1930,6 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 				<CompassIcon />
 			</NavButton>
 			<NavButton
-				v-tooltip.right="formatMessage(messages.aiAssistant)"
-				to="/ai"
-				:is-primary="(r) => r.path.startsWith('/ai')"
-			>
-				<SparklesIcon />
-			</NavButton>
-			<NavButton
 				v-if="appSettings.showSkinSelectorInSidebar"
 				v-tooltip.right="formatMessage(appMessages.skinSelectorLabel)"
 				to="/skins"
@@ -2000,14 +1994,21 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 				:distance="4"
 				class="brightness-100 hover:!brightness-100 focus-visible:!brightness-100"
 			>
-				<Avatar
-					:src="credentials?.user?.avatar_url"
-					alt=""
-					size="32px"
-					circle
-					no-shadow
-					class="pointer-events-none !size-8"
-				/>
+				<span class="relative inline-flex size-8 items-center justify-center">
+					<Avatar
+						:src="credentials?.user?.avatar_url"
+						alt=""
+						size="32px"
+						circle
+						no-shadow
+						class="pointer-events-none !size-8"
+					/>
+					<span
+						class="pointer-events-none absolute -bottom-1 -right-1 flex size-4 items-center justify-center rounded-full bg-[#161a1d] p-[2px] shadow"
+					>
+						<CurseModrinthIcon class="size-full" />
+					</span>
+				</span>
 				<template
 					v-for="account in accountSwitcherAccounts"
 					:key="account.user_id"
@@ -2040,7 +2041,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 				</template>
 			</TeleportOverflowMenu>
 			<NavButton v-else v-tooltip.right="profileButtonTooltip" :to="() => requestSignIn()">
-				<LogInIcon class="text-brand" />
+				<CurseModrinthIcon class="size-6" />
 			</NavButton>
 		</div>
 		<AppTitleBar

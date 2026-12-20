@@ -36,7 +36,7 @@ const messages = defineMessages({
 	surveyBody: {
 		id: 'app.survey.body',
 		defaultMessage:
-			'Would you mind answering a few questions about your experience with Curse Modrith?',
+			'Would you mind answering a few questions about your experience with Curse Modrinth?',
 	},
 	surveyFooter: {
 		id: 'app.survey.footer',
