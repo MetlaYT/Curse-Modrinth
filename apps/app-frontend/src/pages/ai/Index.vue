@@ -788,7 +788,7 @@ async function buildCatalogContext(query: string): Promise<string> {
 }
 
 function chatSystemPrompt(catalog: string, context: string): string {
-	return `You are the Modrinth App assistant. You help users understand their instances, choose mods, and diagnose crashes.
+	return `You are Curse Modrith assistant. You help users understand their instances, choose mods, and diagnose crashes.
 
 Rules:
 - Only recommend projects that appear in CATALOG CONTEXT. Copy their exact source and id if you mention one. Never invent project names, IDs, versions, URLs or download links.
