@@ -1,77 +1,102 @@
-# Curse Modrith
+<div align="center">
+  <img src="icon-assets/Curse%20modrith%20icon.png" alt="Curse Modrith" width="160">
+  <h1>Curse Modrith</h1>
+  <p><strong>Лаунчер Minecraft на основе Modrinth App с поддержкой CurseForge</strong></p>
 
-> **Curse Modrith** — это форк [Modrinth App](https://github.com/modrinth/code) с поддержкой каталога **CurseForge**, оранжевой темой для CurseForge, AI-ассистентом, оптимизированным разделом скинов и автообновлением из этого репозитория.
+[![Последний релиз](https://img.shields.io/github/v/release/MetlaYT/Curse-Modrith?style=for-the-badge&label=release&color=ff6b35)](https://github.com/MetlaYT/Curse-Modrith/releases/latest)
+[![Последний коммит](https://img.shields.io/github/last-commit/MetlaYT/Curse-Modrith/main?style=for-the-badge&label=last%20commit&color=22c55e)](https://github.com/MetlaYT/Curse-Modrith/commits/main)
+[![Лицензия](https://img.shields.io/badge/license-GPL--3.0--only-ff6b35?style=for-the-badge)](COPYING.md)
 
-- **Основная ветка:** `main`
-- **Ветки для платформ:** `windows` и `linux`
-- **Обновления лаунчера:** [GitHub Releases](https://github.com/MetlaYT/Curse-Modrith/releases) этого репозитория, а не официальный сервер Modrinth
-- **CurseForge:** каталог, поиск, фильтры и установка работают сразу, без настройки — API-ключ уже встроен; свой ключ можно указать в настройках при желании
-- **Темы:** зелёная для Modrinth и оранжевая для CurseForge, переключение в сайдбаре
-- **Вход в Minecraft:** OAuth-вход Microsoft и аккаунты Ely.by (вход по логину/паролю, несколько аккаунтов, показ скинов Ely.by для лицензионных игроков)
-- **Без рекламы:** рекламные блоки и предложения Modrinth+ удалены
-- **Windows и Linux:** установщик Windows (NSIS `.exe`) и сборки Linux (AppImage, `.deb`) собираются автоматически
-- **Основа:** исходный код Modrinth Monorepo; условия лицензий и брендинга см. в [COPYING.md](COPYING.md)
+</div>
+
+<p align="center">
+  <img src="icon-assets/preview-color-dark.png" alt="Curse Modrith" width="760">
+</p>
+
+## О проекте
+
+**Curse Modrith** — это форк [Modrinth App](https://github.com/modrinth/code) для Minecraft, в котором объединены каталоги **Modrinth** и **CurseForge**. Лаунчер работает на Linux и Windows, поддерживает аккаунты Microsoft и Ely.by и обновляется напрямую из GitHub Releases этого репозитория.
+
+## Возможности
+
+| Возможность | Описание |
+| --- | --- |
+| **Каталог CurseForge** | Поиск, фильтры и установка модов, модпаков и других проектов работают сразу, без ручной настройки: API-ключ уже встроен. При желании свой ключ можно указать в настройках. |
+| **Две цветовые темы** | Зелёная тема в режиме Modrinth и оранжевая в режиме CurseForge. Переключение — в сайдбаре, логотип подстраивается под активный источник. |
+| **Аккаунты Microsoft и Ely.by** | Стандартный OAuth-вход Microsoft и вход в Ely.by по логину и паролю. Можно хранить несколько аккаунтов; скины Ely.by отображаются для лицензионных игроков. |
+| **AI-ассистент и скины** | Встроенный AI-ассистент и оптимизированный раздел скинов. |
+| **Без рекламы и Modrinth+** | Рекламные блоки и предложения Modrinth+ удалены. |
+| **Автообновления** | Лаунчер проверяет обновления на GitHub Releases этого репозитория, а не на официальном сервере Modrinth. |
+
+## Установка
+
+Скачайте подходящий файл со страницы [GitHub Releases](https://github.com/MetlaYT/Curse-Modrith/releases):
+
+| Платформа | Файлы |
+| --- | --- |
+| **Windows x64** | `Curse-Modrith_<версия>_x64-setup.exe` — установщик (NSIS) |
+| **Linux x86_64** | `Curse-Modrith_<версия>_amd64.AppImage`, `Curse-Modrith_<версия>_amd64.deb` |
+| **Arch Linux** | `Curse-Modrith_<версия>_x86_64.pkg.tar.zst` |
+
+Файлы `*.AppImage.tar.gz`, `*.nsis.zip`, их подписи `.sig` и манифест `updates.json` используются механизмом автообновления лаунчера.
+
+## Ветки
+
+| Ветка | Назначение |
+| --- | --- |
+| `main` | Основная ветка проекта |
+| `windows` | Сборки для Windows |
+| `linux` | Сборки для Linux |
+
+Ветки `windows` и `linux` синхронизируются с `main`.
+
+## Сборка и релизы
+
+Релизы собираются в GitHub Actions workflow [`curse-modrith-release.yml`](.github/workflows/curse-modrith-release.yml) при пуше тега вида `v*` или через ручной запуск `workflow_dispatch` с указанием версии:
+
+```bash
+git tag v1.0.1
+git push origin v1.0.1
+```
+
+Workflow выполняет следующие шаги:
+
+1. Собирает Linux-пакеты AppImage и `.deb` на Ubuntu 22.04 (Java 17, Rust, Node.js и pnpm).
+2. Собирает установщик Windows `.exe` (NSIS) на `windows-latest`.
+3. Упаковывает Arch Linux пакет `.pkg.tar.zst` на основе `.deb`.
+4. Формирует манифест `updates.json`.
+5. Публикует установщики, архивы автообновления и `updates.json` в GitHub Release.
+
+## Разработка
+
+Для локальной разработки нужны Node.js (версия из `.nvmrc`), pnpm, Rust (версия из `rust-toolchain.toml`) и Java 17. На Linux также требуются системные библиотеки:
+
+```bash
+sudo apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+```
+
+Запуск приложения в режиме разработки:
+
+```bash
+pnpm install --frozen-lockfile
+cp packages/app-lib/.env.prod packages/app-lib/.env
+pnpm app:dev
+```
+
+Основные каталоги:
+
+| Каталог | Назначение |
+| --- | --- |
+| `apps/app` | Оболочка приложения на Tauri (Rust) |
+| `apps/app-frontend` | Пользовательский интерфейс на Vue 3 |
+| `packages/app-lib` | Основная библиотека лаунчера: экземпляры, аккаунты, обновления |
+| `packages/ui` | Общие компоненты интерфейса |
+| `apps/` и `packages/` | Остальные проекты исходного Modrinth Monorepo |
+
+## Основа и лицензии
+
+Проект основан на исходном коде [Modrinth Monorepo](https://github.com/modrinth/code). Пакеты распространяются под своими лицензиями (например, `apps/app` — GPL-3.0-only); условия лицензий и использования брендинга приведены в [COPYING.md](COPYING.md).
 
 Проект не является официальным продуктом Modrinth или CurseForge.
 
-## Как выходят обновления
-
-Релиз собирается автоматически при пуше тега вида `v1.0.0`:
-
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-После сборки Windows- и Linux-версий в GitHub Releases публикуются установщики и файл `updates.json`, который лаунчер использует для автообновления.
-
----
-
-<picture>
-	<source media="(prefers-color-scheme: light)" srcset=".github/assets/monorepo_cover_light.png">
-	<img alt="Modrinth Monorepo Cover" src=".github/assets/monorepo_cover.png">
-</picture>
-
-![Issues](https://img.shields.io/github/issues-raw/Modrinth/code?color=c78aff&label=issues&style=for-the-badge)
-![Pull Requests](https://img.shields.io/github/issues-pr-raw/Modrinth/code?color=c78aff&label=PRs&style=for-the-badge)
-![Contributors](https://img.shields.io/github/contributors/Modrinth/code?color=c78aff&label=contributors&style=for-the-badge)
-![Lines of Code](https://img.shields.io/endpoint?url=https://loctopus.creeperkatze.dev/github/modrinth/code/badge?style=flat&logoColor=white&color=c78aff&style=for-the-badge)
-![Commit Activity](https://img.shields.io/github/commit-activity/m/Modrinth/code?color=c78aff&label=commits&style=for-the-badge)
-![Last Commit](https://img.shields.io/github/last-commit/Modrinth/code?color=c78aff&label=last%20commit&style=for-the-badge)
-
-## Modrinth Monorepo
-
-Welcome to the Modrinth Monorepo, the primary codebase for the Modrinth website, app, API and documentation. It contains ![Lines of code](https://img.shields.io/endpoint?url=https://loctopus.creeperkatze.dev/github/modrinth/code/badge%3Fformat%3Dhuman&logoColor=white&color=black&label=) lines of code and has ![Contributors](https://img.shields.io/github/contributors/Modrinth/code?color=black&label=) contributors!
-
-If you're not a developer and you've stumbled upon this repository, you can access the web interface on the [Modrinth website](https://modrinth.com) and download the latest release of the app [here](https://modrinth.com/app).
-
-## Development
-
-This repository contains several projects. For detailed development information, please refer to their respective guides:
-
-| Project       | Directory              | Guide                                                     |
-| ------------- | ---------------------- | --------------------------------------------------------- |
-| Website       | `apps/frontend`        | [Guide](https://docs.modrinth.com/contributing/knossos/)  |
-| App           | `apps/app`             | [Guide](https://docs.modrinth.com/contributing/theseus/)  |
-| API           | `apps/labrinth`        | [Guide](https://docs.modrinth.com/contributing/labrinth/) |
-| Documentation | `apps/docs`            | [Guide](https://docs.modrinth.com/contributing/docs/)     |
-
-Shared libraries live in `packages/`.
-
-## Contributing
-
-We welcome contributions! Before submitting any contributions, please read our [contributing guidelines](https://docs.modrinth.com/contributing/getting-started/).
-
-If you plan to fork this repository for your own purposes, please review our [copying guidelines](COPYING.md).
-
-## Security
-
-If you discover a security vulnerability within our codebase, please follow our [responsible disclosure guidelines](https://modrinth.com/legal/security).
-
-## Support
-
-If you need help with the Modrinth web interface or app, please visit our [support page](https://support.modrinth.com). For general inquiries, you can also join our [Discord server](https://discord.modrinth.com).
-
-## License
-
-All packages in this repository are licensed under their respective licenses. See the [copying guidelines](COPYING.md) for details, including restrictions on Modrinth branding.
+Сообщения об ошибках и предложения можно оставить в [GitHub Issues](https://github.com/MetlaYT/Curse-Modrith/issues).
