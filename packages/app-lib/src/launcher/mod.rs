@@ -17,7 +17,8 @@ use crate::server_address::{ServerAddress, parse_server_address};
 use crate::state::server_join_log::JoinLogEntry;
 use crate::state::{
     Credentials, DirectoryInfo, InstanceInstallStage, InstanceLaunchContext,
-    InstanceLink, JavaVersion, MemorySettings, ProcessMetadata, WindowSize,
+    InstanceLink, JavaVersion, MemorySettings, MinecraftAccountProvider,
+    ProcessMetadata, WindowSize,
 };
 use crate::util::io;
 use crate::util::rpc::RpcServerBuilder;
@@ -889,6 +890,44 @@ fn link_project_and_version(
     }
 }
 
+const AUTHLIB_INJECTOR_URL: &str = "https://github.com/yushijinhun/authlib-injector/releases/download/v1.2.8/authlib-injector-1.2.8.jar";
+const AUTHLIB_INJECTOR_FILENAME: &str = "authlib-injector-1.2.8.jar";
+
+async fn ensure_authlib_injector(
+    state: &State,
+) -> crate::Result<PathBuf> {
+    let dir = state.directories.caches_dir().join("authlib-injector");
+    let path = dir.join(AUTHLIB_INJECTOR_FILENAME);
+
+    if let Ok(metadata) = tokio::fs::metadata(&path).await
+        && metadata.len() > 0
+    {
+        return Ok(path);
+    }
+
+    tokio::fs::create_dir_all(&dir).await?;
+
+    let response = crate::util::fetch::INSECURE_REQWEST_CLIENT
+        .get(AUTHLIB_INJECTOR_URL)
+        .timeout(std::time::Duration::from_secs(120))
+        .send()
+        .await?
+        .error_for_status()?;
+    let bytes = response.bytes().await?;
+
+    if bytes.len() < 10_000 {
+        bail!(ErrorKind::LauncherError(
+            "failed to download authlib-injector".to_string()
+        ));
+    }
+
+    let temp_path = path.with_extension("jar.part");
+    tokio::fs::write(&temp_path, &bytes).await?;
+    tokio::fs::rename(&temp_path, &path).await?;
+
+    Ok(path)
+}
+
 #[tracing::instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
 pub async fn launch_minecraft(
@@ -1118,6 +1157,13 @@ pub async fn launch_minecraft(
 
     let rpc_server = RpcServerBuilder::new().launch().await?;
 
+    let authlib_injector_path =
+        if credentials.provider == MinecraftAccountProvider::ElyBy {
+            Some(ensure_authlib_injector(state).await?)
+        } else {
+            None
+        };
+
     command.args(
         args::get_jvm_arguments(
             args.get(&d::minecraft::ArgumentType::Jvm)
@@ -1133,6 +1179,7 @@ pub async fn launch_minecraft(
                 minecraft_updated,
             )?,
             &main_class_path,
+            authlib_injector_path.as_deref(),
             &version_jar,
             *memory,
             Vec::from(java_args),

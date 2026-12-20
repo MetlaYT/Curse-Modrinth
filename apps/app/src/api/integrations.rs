@@ -25,6 +25,10 @@ use theseus::prelude::*;
 
 const CURSEFORGE_API: &str = "https://api.curseforge.com/v1";
 const CURSEFORGE_PUBLIC_API: &str = "https://api.curse.tools/v1";
+// Built-in CurseForge API key so CurseForge catalog works out of the box.
+// Users can still override it with their own key in Settings -> Integrations.
+const CURSEFORGE_BUILTIN_API_KEY: &str =
+    "$2a$10$IgM/OHGnhCgPfrToKFlExeMlhc1O81zuIDhcxUxMXMsevMyDwMM/S";
 const MINECRAFT_GAME_ID: u64 = 432;
 const MAX_JSON_BYTES: usize = 16 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES: usize = 4 * 1024 * 1024 * 1024;
@@ -51,6 +55,7 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
             ai_clear_api_key,
             ai_chat,
             curseforge_has_api_key,
+            curseforge_has_custom_api_key,
             curseforge_set_api_key,
             curseforge_clear_api_key,
             curseforge_search,
@@ -248,7 +253,15 @@ fn normalize_api_key(value: &str) -> Result<String> {
 pub async fn curseforge_has_api_key<R: Runtime>(
     app: tauri::AppHandle<R>,
 ) -> Result<bool> {
-    Ok(get_secret(&app, "curseforge_api_key")?.is_some())
+    Ok(custom_curseforge_key(&app)?.is_some()
+        || !CURSEFORGE_BUILTIN_API_KEY.is_empty())
+}
+
+#[tauri::command]
+pub async fn curseforge_has_custom_api_key<R: Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<bool> {
+    Ok(custom_curseforge_key(&app)?.is_some())
 }
 
 #[tauri::command]
@@ -280,8 +293,17 @@ pub async fn curseforge_clear_api_key<R: Runtime>(
     clear_secret(&app, "curseforge_api_key")
 }
 
-fn curseforge_key<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<Option<String>> {
+fn custom_curseforge_key<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<Option<String>> {
     get_secret(app, "curseforge_api_key")
+}
+
+fn curseforge_key<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<Option<String>> {
+    Ok(custom_curseforge_key(app)?.or_else(|| {
+        (!CURSEFORGE_BUILTIN_API_KEY.is_empty())
+            .then(|| CURSEFORGE_BUILTIN_API_KEY.to_string())
+    }))
 }
 
 fn curseforge_endpoints(key: Option<String>) -> Vec<(&'static str, Option<String>)> {

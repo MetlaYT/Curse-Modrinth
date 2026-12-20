@@ -32,6 +32,8 @@ pub struct Settings {
     pub show_screenshots_tab_in_instances: bool,
     #[serde(default = "default_true")]
     pub show_skin_selector_in_sidebar: bool,
+    #[serde(default = "default_true")]
+    pub show_ely_by_skins: bool,
 
     #[serde(default = "default_true")]
     pub show_jump_in: bool,
@@ -137,6 +139,7 @@ impl Settings {
 				friends_online_collapsed,
 				friends_offline_collapsed,
 				friends_pending_collapsed,
+                show_ely_by_skins,
                 version
             FROM settings
             "
@@ -221,6 +224,7 @@ impl Settings {
                 == 1,
             show_skin_selector_in_sidebar: res.show_skin_selector_in_sidebar
                 == 1,
+            show_ely_by_skins: res.show_ely_by_skins == 1,
             version: res.version as usize,
         })
     }
@@ -303,7 +307,8 @@ impl Settings {
 				friends_active_collapsed = $50,
 				friends_online_collapsed = $51,
 				friends_offline_collapsed = $52,
-				friends_pending_collapsed = $53
+				friends_pending_collapsed = $53,
+				show_ely_by_skins = $54
             ",
             max_concurrent_writes,
             max_concurrent_downloads,
@@ -358,6 +363,7 @@ impl Settings {
             self.friends_online_collapsed,
             self.friends_offline_collapsed,
             self.friends_pending_collapsed,
+            self.show_ely_by_skins,
         )
         .execute(exec)
         .await?;

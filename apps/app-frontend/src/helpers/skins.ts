@@ -9,7 +9,7 @@ export interface Cape {
 }
 
 export type SkinModel = 'CLASSIC' | 'SLIM' | 'UNKNOWN'
-export type SkinSource = 'default' | 'custom_external' | 'custom'
+export type SkinSource = 'default' | 'custom_external' | 'custom' | 'elyby'
 
 export interface Skin {
 	texture_key: string
@@ -42,7 +42,7 @@ export const DEFAULT_MODELS: Record<string, SkinModel> = {
 }
 
 export function filterSavedSkins(list: Skin[]) {
-	const customSkins = list.filter((s) => s.source !== 'default')
+	const customSkins = list.filter((s) => s.source !== 'default' && s.source !== 'elyby')
 	fixUnknownSkins(customSkins)
 	return customSkins
 }
@@ -100,7 +100,7 @@ export function filterDefaultSkins(list: Skin[]) {
 	return list
 		.filter(
 			(s) =>
-				s.source === 'default' &&
+				(s.source === 'default' || s.source === 'elyby') &&
 				(!s.name || !(s.name in DEFAULT_MODELS) || s.variant === DEFAULT_MODELS[s.name]),
 		)
 		.sort((a, b) => {

@@ -55,6 +55,7 @@ const appSettings = reactive({
 	showWorldsTabInInstances: true,
 	showScreenshotsTabInInstances: false,
 	showSkinSelectorInSidebar: true,
+	showElyBySkins: true,
 	nativeDecorations: false,
 	devMode: false,
 	featureFlags,

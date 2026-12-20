@@ -544,7 +544,7 @@ defineExpose({ getAddSkinButtonElement })
 						:is-dragging="isDraggingSavedSkin"
 						@select="emit('select', skin)"
 					>
-						<template #overlay-buttons>
+						<template v-if="!readOnly && skin.source !== 'elyby'" #overlay-buttons>
 							<Button
 								type="colored"
 								color="brand"

@@ -13,7 +13,7 @@ import { onMounted, ref, useTemplateRef } from 'vue'
 
 import {
 	clearCurseForgeApiKey,
-	hasCurseForgeApiKey,
+	hasCustomCurseForgeApiKey,
 	setCurseForgeApiKey,
 } from '@/services/curseforge'
 
@@ -33,7 +33,7 @@ const messages = defineMessages({
 	description: {
 		id: 'app.settings.integrations.curseforge.description',
 		defaultMessage:
-			'Optionally connect your own CurseForge API key. Without a key the catalog uses a public CurseForge API mirror; with a key it uses the official CurseForge API. The key is encrypted on this computer and is only used by the desktop backend.',
+			'A built-in CurseForge API key is already connected, so the catalog works immediately without setup. You can optionally add your own key here to use it instead. The key is encrypted on this computer and is only used by the desktop backend.',
 	},
 	getKey: {
 		id: 'app.settings.integrations.curseforge.get-key',
@@ -57,11 +57,11 @@ const messages = defineMessages({
 	},
 	configured: {
 		id: 'app.settings.integrations.curseforge.configured',
-		defaultMessage: 'API key configured',
+		defaultMessage: 'Your own API key is configured',
 	},
 	notConfigured: {
 		id: 'app.settings.integrations.curseforge.not-configured',
-		defaultMessage: 'No API key configured — using public mirror',
+		defaultMessage: 'Built-in CurseForge API key is active',
 	},
 	saved: {
 		id: 'app.settings.integrations.curseforge.saved',
@@ -84,7 +84,7 @@ const messages = defineMessages({
 
 async function refresh(): Promise<void> {
 	try {
-		hasKey.value = await hasCurseForgeApiKey()
+		hasKey.value = await hasCustomCurseForgeApiKey()
 	} catch (err) {
 		hasKey.value = false
 		handleError(err)
@@ -157,8 +157,8 @@ onMounted(refresh)
 		<div
 			class="flex items-center gap-2 rounded-xl border border-solid border-divider bg-surface-2 p-3"
 		>
-			<CheckCircleIcon v-if="hasKey" class="size-5 text-green" aria-hidden="true" />
-			<span class="text-sm" :class="hasKey ? 'text-green' : 'text-secondary'">
+			<CheckCircleIcon class="size-5 text-green" aria-hidden="true" />
+			<span class="text-sm text-green">
 				{{ hasKey ? formatMessage(messages.configured) : formatMessage(messages.notConfigured) }}
 			</span>
 			<Button

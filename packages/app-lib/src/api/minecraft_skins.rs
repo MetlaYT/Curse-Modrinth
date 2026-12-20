@@ -65,7 +65,8 @@ pub use crate::state::MinecraftSkinVariant;
 use crate::{
     ErrorKind, State,
     state::{
-        MinecraftCharacterExpressionState, MinecraftProfile,
+        MinecraftAccountProvider, MinecraftCharacterExpressionState,
+        MinecraftProfile, Settings,
         minecraft_skins::{
             CustomMinecraftSkin, CustomMinecraftSkinInsertPosition, mojang_api,
         },
@@ -251,6 +252,18 @@ pub enum SkinSource {
     CustomExternal,
     /// A custom skin we have set up in our app.
     Custom,
+    /// A skin from the Ely.by skin system shown as an optional section.
+    #[serde(rename = "elyby")]
+    ElyBy,
+}
+
+fn ensure_mojang_skin_management(
+    credentials: &Credentials,
+) -> crate::Result<()> {
+    if credentials.provider != MinecraftAccountProvider::Microsoft {
+        return Err(ErrorKind::ElyBySkinManagementUnsupported.into());
+    }
+    Ok(())
 }
 
 /// Represents either a URL or a blob for a Minecraft skin PNG texture.
@@ -332,8 +345,7 @@ pub async fn get_available_skins() -> crate::Result<Vec<Skin>> {
 
     let current_skin = online_profile
         .as_ref()
-        .map(|profile| profile.current_skin())
-        .transpose()?;
+        .and_then(|profile| profile.current_skin().ok());
     let current_cape_id = online_profile
         .as_ref()
         .and_then(|profile| profile.current_cape())
@@ -520,6 +532,44 @@ pub async fn get_available_skins() -> crate::Result<Vec<Skin>> {
         }
     }
 
+    // On Microsoft accounts, optionally show the player's Ely.by skin in its own section.
+    if selected_credentials.provider == MinecraftAccountProvider::Microsoft {
+        let show_ely_by_skins = Settings::get(&state.pool)
+            .await
+            .map(|settings| settings.show_ely_by_skins)
+            .unwrap_or(true);
+
+        if show_ely_by_skins {
+            match crate::state::fetch_ely_by_textures(
+                &selected_credentials.offline_profile.name,
+            )
+            .await
+            {
+                Ok(Some(textures)) => {
+                    if let Some(skin) = textures.skin {
+                        available_skins.push(Skin {
+                            texture_key: skin.texture_key,
+                            name: Some(Arc::from("Ely.by")),
+                            section: Some(Arc::from("Ely.by")),
+                            variant: skin.variant,
+                            cape_id: None,
+                            texture: Arc::new(skin.url),
+                            source: SkinSource::ElyBy,
+                            is_equipped: false,
+                        });
+                    }
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    tracing::debug!(
+                        "No Ely.by skin available for {}: {err}",
+                        selected_credentials.offline_profile.name
+                    );
+                }
+            }
+        }
+    }
+
     Ok(available_skins)
 }
 
@@ -540,6 +590,7 @@ pub async fn add_and_equip_custom_skin(
     let selected_credentials = Credentials::get_default_credential(&state.pool)
         .await?
         .ok_or(ErrorKind::NotLoggedIn)?;
+    ensure_mojang_skin_management(&selected_credentials)?;
     let cape_id = cape.map(|cape| cape.id);
     let local_texture_key = local_skin_texture_key(&texture_blob);
 
@@ -696,6 +747,7 @@ pub async fn equip_skin(skin: Skin) -> crate::Result<()> {
     let selected_credentials = Credentials::get_default_credential(&state.pool)
         .await?
         .ok_or(ErrorKind::NotLoggedIn)?;
+    ensure_mojang_skin_management(&selected_credentials)?;
 
     set_pending_skin_change(PendingSkinChange::Equip {
         selected_credentials,
@@ -841,6 +893,7 @@ pub async fn remove_custom_skin(skin: Skin) -> crate::Result<()> {
     let selected_credentials = Credentials::get_default_credential(&state.pool)
         .await?
         .ok_or(ErrorKind::NotLoggedIn)?;
+    ensure_mojang_skin_management(&selected_credentials)?;
 
     CustomMinecraftSkin {
         texture_key: skin.texture_key.to_string(),
@@ -870,6 +923,7 @@ pub async fn set_custom_skin_order(
     let selected_credentials = Credentials::get_default_credential(&state.pool)
         .await?
         .ok_or(ErrorKind::NotLoggedIn)?;
+    ensure_mojang_skin_management(&selected_credentials)?;
 
     CustomMinecraftSkin::set_order(
         selected_credentials.offline_profile.id,
@@ -901,6 +955,7 @@ pub async fn save_custom_skin(
     let selected_credentials = Credentials::get_default_credential(&state.pool)
         .await?
         .ok_or(ErrorKind::NotLoggedIn)?;
+    ensure_mojang_skin_management(&selected_credentials)?;
 
     let old_texture_key = Arc::clone(&skin.texture_key);
     let texture_key = if replace_texture {
@@ -978,6 +1033,7 @@ pub async fn unequip_skin() -> crate::Result<()> {
     let selected_credentials = Credentials::get_default_credential(&state.pool)
         .await?
         .ok_or(ErrorKind::NotLoggedIn)?;
+    ensure_mojang_skin_management(&selected_credentials)?;
 
     set_pending_skin_change(PendingSkinChange::Unequip {
         selected_credentials,

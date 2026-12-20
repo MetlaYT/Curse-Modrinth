@@ -196,6 +196,9 @@ pub enum ErrorKind {
     )]
     InvalidSkinTexture,
 
+    #[error("skin management is not available for Ely.by accounts")]
+    ElyBySkinManagementUnsupported,
+
     #[cfg(windows)]
     #[error("Windows error: {0}")]
     WindowsError(#[from] windows_core::Error),
@@ -304,6 +307,9 @@ impl ErrorKind {
             Self::NotLoggedIn => "not_logged_in",
             Self::NoLoaderVersion { .. } => "no_loader_version",
             Self::NoMinecraftProfile => "minecraft_auth_no_profile",
+            Self::ElyBySkinManagementUnsupported => {
+                "elyby_skin_management_unsupported"
+            }
             Self::LauncherError(_) => "launcher_error",
             Self::JREError(_) => "java_error",
             Self::NoValueFor(_) | Self::MetadataError(_) => "metadata_error",

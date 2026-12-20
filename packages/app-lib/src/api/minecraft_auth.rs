@@ -48,6 +48,33 @@ pub async fn finish_login(
     Ok(credentials)
 }
 
+#[tracing::instrument(skip(password, totp))]
+pub async fn elyby_login(
+    username: &str,
+    password: &str,
+    totp: Option<&str>,
+) -> crate::Result<Credentials> {
+    let state = State::get().await?;
+
+    let credentials = crate::state::elyby_login(
+        username,
+        password,
+        totp,
+        &state.pool,
+    )
+    .await?;
+
+    if let Err(error) =
+        crate::onboarding_checklist::mark_logged_into_minecraft().await
+    {
+        tracing::warn!(
+            "Failed to mark Minecraft login in onboarding checklist: {error}"
+        );
+    }
+
+    Ok(credentials)
+}
+
 #[tracing::instrument]
 pub async fn get_default_user() -> crate::Result<Option<uuid::Uuid>> {
     let state = State::get().await?;

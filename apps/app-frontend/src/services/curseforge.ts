@@ -184,6 +184,10 @@ export function hasCurseForgeApiKey(): Promise<boolean> {
 	return integration('curseforge_has_api_key')
 }
 
+export function hasCustomCurseForgeApiKey(): Promise<boolean> {
+	return integration('curseforge_has_custom_api_key')
+}
+
 export function setCurseForgeApiKey(apiKey: string): Promise<void> {
 	return integration('curseforge_set_api_key', { apiKey })
 }

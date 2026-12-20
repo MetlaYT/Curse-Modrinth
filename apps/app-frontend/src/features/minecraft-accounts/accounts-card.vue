@@ -7,7 +7,16 @@
 		<Button type="colored" color="brand" :disabled="loginDisabled" @click="login()">
 			<LogInIcon v-if="!loginDisabled" />
 			<SpinnerIcon v-else class="animate-spin" />
-			{{ formatMessage(messages.signInToMinecraft) }}
+			{{ formatMessage(messages.signInMicrosoft) }}
+		</Button>
+		<Button
+			type="base"
+			class="w-full !bg-button-bg !text-primary ![box-shadow:var(--shadow-button)]"
+			:disabled="loginDisabled || elyByLoading"
+			@click="openElyByModal"
+		>
+			<GlobeIcon />
+			{{ formatMessage(messages.signInElyBy) }}
 		</Button>
 	</div>
 	<Accordion
@@ -30,7 +39,13 @@
 					<span class="truncate w-full text-left">{{
 						selectedAccount ? selectedAccount.profile.name : formatMessage(messages.selectAccount)
 					}}</span>
-					<span class="text-secondary text-xs">{{ formatMessage(messages.minecraftAccount) }}</span>
+					<span class="text-secondary text-xs">
+						{{
+							selectedAccount?.provider === 'elyby'
+								? formatMessage(messages.elyByAccount)
+								: formatMessage(messages.minecraftAccount)
+						}}
+					</span>
 				</div>
 			</div>
 		</template>
@@ -57,6 +72,12 @@
 						>
 							{{ account.profile.name }}
 						</p>
+						<span
+							v-if="account.provider === 'elyby'"
+							class="ml-auto shrink-0 rounded-full bg-surface-4 px-2 py-0.5 text-[11px] font-semibold text-secondary"
+						>
+							Ely.by
+						</span>
 					</button>
 					<IconButton
 						v-tooltip="formatMessage(messages.removeAccount)"
@@ -70,23 +91,104 @@
 					</IconButton>
 				</div>
 			</template>
-			<div class="flex flex-col gap-2 px-2 pt-2">
+			<div v-if="accounts.length > 0" class="flex flex-col gap-2 px-2 pt-2">
 				<Button
-					v-if="accounts.length > 0"
 					class="w-full !bg-button-bg !text-primary ![box-shadow:var(--shadow-button)]"
 					:disabled="loginDisabled"
 					@click="login()"
 				>
+					<PlusIcon v-if="!loginDisabled" />
+					<SpinnerIcon v-else class="animate-spin" />
+					{{ formatMessage(messages.signInMicrosoft) }}
+				</Button>
+				<Button
+					class="w-full !bg-button-bg !text-primary ![box-shadow:var(--shadow-button)]"
+					:disabled="loginDisabled || elyByLoading"
+					@click="openElyByModal"
+				>
 					<PlusIcon />
-					{{ formatMessage(messages.addAccount) }}
+					{{ formatMessage(messages.signInElyBy) }}
 				</Button>
 			</div>
 		</div>
 	</Accordion>
+
+	<NewModal
+		ref="elyByModal"
+		:header="formatMessage(messages.elyByModalTitle)"
+		max-width="460px"
+		:disable-close="elyByLoading"
+	>
+		<div class="flex flex-col gap-4">
+			<p class="m-0 text-sm leading-5 text-secondary">
+				{{ formatMessage(messages.elyByModalDescription) }}
+			</p>
+			<label class="flex flex-col gap-1.5">
+				<span class="text-sm font-semibold text-contrast">
+					{{ formatMessage(messages.elyByUsernameLabel) }}
+				</span>
+				<Input
+					v-model="elyByUsername"
+					class="w-full"
+					autocomplete="username"
+					:disabled="elyByLoading"
+					:placeholder="formatMessage(messages.elyByUsernamePlaceholder)"
+					@keydown.enter.prevent="submitElyByLogin"
+				/>
+			</label>
+			<label class="flex flex-col gap-1.5">
+				<span class="text-sm font-semibold text-contrast">
+					{{ formatMessage(messages.elyByPasswordLabel) }}
+				</span>
+				<Input
+					v-model="elyByPassword"
+					class="w-full"
+					type="password"
+					autocomplete="current-password"
+					:disabled="elyByLoading"
+					@keydown.enter.prevent="submitElyByLogin"
+				/>
+			</label>
+			<label v-if="elyByTotpStep" class="flex flex-col gap-1.5">
+				<span class="text-sm font-semibold text-contrast">
+					{{ formatMessage(messages.elyByTotpLabel) }}
+				</span>
+				<Input
+					v-model="elyByTotp"
+					class="w-full"
+					inputmode="numeric"
+					maxlength="7"
+					autocomplete="one-time-code"
+					:disabled="elyByLoading"
+					:placeholder="formatMessage(messages.elyByTotpPlaceholder)"
+					@keydown.enter.prevent="submitElyByLogin"
+				/>
+			</label>
+			<p v-if="elyByError" class="m-0 text-sm font-medium leading-5 text-red" role="alert">
+				{{ elyByError }}
+			</p>
+			<div class="flex justify-end gap-2 pt-1">
+				<Button type="base" :disabled="elyByLoading" @click="closeElyByModal">
+					{{ formatMessage(messages.cancel) }}
+				</Button>
+				<Button
+					type="colored"
+					color="brand"
+					:disabled="elyByLoading"
+					@click="submitElyByLogin"
+				>
+					<SpinnerIcon v-if="elyByLoading" class="animate-spin" />
+					<LogInIcon v-else />
+					{{ formatMessage(messages.elyBySignIn) }}
+				</Button>
+			</div>
+		</div>
+	</NewModal>
 </template>
 
 <script setup lang="ts">
 import {
+	GlobeIcon,
 	LogInIcon,
 	PlusIcon,
 	RadioButtonCheckedIcon,
@@ -100,7 +202,9 @@ import {
 	Button,
 	defineMessages,
 	IconButton,
+	Input,
 	injectNotificationManager,
+	NewModal,
 	useVIntl,
 } from '@modrinth/ui'
 import type { Ref } from 'vue'
@@ -110,6 +214,7 @@ import { useAppEvent } from '@/composables/use-app-event'
 import { handleSevereError } from '@/composables/use-error.js'
 import { trackEvent } from '@/helpers/analytics'
 import {
+	elyby_login,
 	get_default_user,
 	login as login_flow,
 	remove_user,
@@ -132,10 +237,20 @@ type MinecraftCredential = {
 		id: string
 		name: string
 	}
+	provider?: 'microsoft' | 'elyby'
 }
+
+const STEVE_HEAD_URL = 'https://launcher-files.modrinth.com/assets/steve_head.png'
 
 const accounts: Ref<MinecraftCredential[]> = ref([])
 const loginDisabled = ref(false)
+const elyByModal = ref<InstanceType<typeof NewModal>>()
+const elyByUsername = ref('')
+const elyByPassword = ref('')
+const elyByTotp = ref('')
+const elyByTotpStep = ref(false)
+const elyByLoading = ref(false)
+const elyByError = ref('')
 const defaultUser = ref<string | undefined>()
 const equippedSkin = ref<Skin | null>(null)
 const equippedHeadUrl = ref<string>()
@@ -207,23 +322,27 @@ const avatarUrl = computed(() => {
 		if (cachedUrl) {
 			return cachedUrl
 		}
-		return `https://mc-heads.net/avatar/${equippedSkin.value.texture_key}/128`
+		if (selectedAccount.value?.provider !== 'elyby') {
+			return `https://mc-heads.net/avatar/${equippedSkin.value.texture_key}/128`
+		}
 	}
-	if (selectedAccount.value?.profile?.id) {
+	if (selectedAccount.value?.profile?.id && selectedAccount.value.provider !== 'elyby') {
 		return `https://mc-heads.net/avatar/${selectedAccount.value.profile.id}/128`
 	}
-	return 'https://launcher-files.modrinth.com/assets/steve_head.png'
+	return STEVE_HEAD_URL
 })
 
 function getAccountAvatarUrl(account: MinecraftCredential) {
-	if (
-		account.profile.id === selectedAccount.value?.profile?.id &&
-		equippedSkin.value?.texture_key
-	) {
-		const cachedUrl = equippedHeadUrl.value
-		if (cachedUrl) {
-			return cachedUrl
+	if (account.profile.id === selectedAccount.value?.profile?.id) {
+		if (equippedSkin.value?.texture_key && equippedHeadUrl.value) {
+			return equippedHeadUrl.value
 		}
+		if (account.provider === 'elyby') {
+			return STEVE_HEAD_URL
+		}
+	}
+	if (account.provider === 'elyby') {
+		return STEVE_HEAD_URL
 	}
 	return `https://mc-heads.net/avatar/${account.profile.id}/128`
 }
@@ -258,6 +377,82 @@ async function logout(id: string) {
 	trackEvent('AccountLogOut')
 }
 
+function openElyByModal() {
+	elyByUsername.value = ''
+	elyByPassword.value = ''
+	elyByTotp.value = ''
+	elyByTotpStep.value = false
+	elyByError.value = ''
+	elyByModal.value?.show()
+}
+
+function closeElyByModal() {
+	if (elyByLoading.value) return
+	elyByModal.value?.hide()
+}
+
+function getElyByErrorMessage(error: unknown) {
+	const code =
+		typeof error === 'object' && error !== null && 'code' in error
+			? String((error as { code?: unknown }).code)
+			: undefined
+
+	switch (code) {
+		case 'minecraft_auth_elyby_2fa_required':
+			elyByTotpStep.value = true
+			return formatMessage(messages.elyBy2faRequired)
+		case 'minecraft_auth_elyby_invalid_2fa':
+			return formatMessage(messages.elyByInvalid2fa)
+		case 'minecraft_auth_elyby_invalid_credentials':
+			return formatMessage(messages.elyByInvalidCredentials)
+		case 'minecraft_auth_elyby_no_profile':
+			return formatMessage(messages.elyByNoProfile)
+		default: {
+			const message =
+				typeof error === 'object' && error !== null && 'message' in error
+					? String((error as { message?: unknown }).message)
+					: ''
+			return message || formatMessage(messages.elyByGenericError)
+		}
+	}
+}
+
+async function submitElyByLogin() {
+	if (elyByLoading.value) return
+
+	const username = elyByUsername.value.trim()
+	const password = elyByPassword.value
+
+	if (!username || !password) {
+		elyByError.value = formatMessage(messages.elyByMissingCredentials)
+		return
+	}
+
+	const totp = elyByTotpStep.value ? elyByTotp.value.trim() : undefined
+	if (elyByTotpStep.value && !totp) {
+		elyByError.value = formatMessage(messages.elyByMissingTotp)
+		return
+	}
+
+	elyByLoading.value = true
+	elyByError.value = ''
+
+	try {
+		const loggedIn = await elyby_login(username, password, totp)
+
+		if (loggedIn) {
+			await setAccount(loggedIn)
+		}
+
+		trackEvent('AccountLogIn')
+		elyByModal.value?.hide()
+	} catch (error) {
+		elyByError.value = getElyByErrorMessage(error)
+	} finally {
+		elyByLoading.value = false
+	}
+}
+
 useAppEvent('process', async (e) => {
 	if (e.event === 'launched') {
 		await refreshValues()
@@ -268,10 +463,6 @@ const messages = defineMessages({
 	notSignedIn: {
 		id: 'minecraft-account.not-signed-in',
 		defaultMessage: 'Not signed in',
-	},
-	addAccount: {
-		id: 'minecraft-account.add-account',
-		defaultMessage: 'Add account',
 	},
 	removeAccount: {
 		id: 'minecraft-account.remove-account',
@@ -285,9 +476,83 @@ const messages = defineMessages({
 		id: 'minecraft-account.label',
 		defaultMessage: 'Minecraft account',
 	},
-	signInToMinecraft: {
-		id: 'minecraft-account.sign-in',
-		defaultMessage: 'Sign in to Minecraft',
+	elyByAccount: {
+		id: 'minecraft-account.elyby.label',
+		defaultMessage: 'Аккаунт Ely.by',
+	},
+	signInMicrosoft: {
+		id: 'minecraft-account.sign-in-microsoft',
+		defaultMessage: 'Войти через Microsoft',
+	},
+	signInElyBy: {
+		id: 'minecraft-account.sign-in-elyby',
+		defaultMessage: 'Войти через Ely.by',
+	},
+	elyByModalTitle: {
+		id: 'minecraft-account.elyby.modal-title',
+		defaultMessage: 'Вход через Ely.by',
+	},
+	elyByModalDescription: {
+		id: 'minecraft-account.elyby.modal-description',
+		defaultMessage:
+			'Введите логин и пароль от аккаунта Ely.by. Подходит для пиратских (нелицензионных) аккаунтов.',
+	},
+	elyByUsernameLabel: {
+		id: 'minecraft-account.elyby.username-label',
+		defaultMessage: 'Логин или email',
+	},
+	elyByUsernamePlaceholder: {
+		id: 'minecraft-account.elyby.username-placeholder',
+		defaultMessage: 'Никнейм или email',
+	},
+	elyByPasswordLabel: {
+		id: 'minecraft-account.elyby.password-label',
+		defaultMessage: 'Пароль',
+	},
+	elyByTotpLabel: {
+		id: 'minecraft-account.elyby.totp-label',
+		defaultMessage: 'Код двухфакторной аутентификации',
+	},
+	elyByTotpPlaceholder: {
+		id: 'minecraft-account.elyby.totp-placeholder',
+		defaultMessage: '6 цифр',
+	},
+	elyBySignIn: {
+		id: 'minecraft-account.elyby.sign-in',
+		defaultMessage: 'Войти',
+	},
+	cancel: {
+		id: 'minecraft-account.cancel',
+		defaultMessage: 'Отмена',
+	},
+	elyByMissingCredentials: {
+		id: 'minecraft-account.elyby.missing-credentials',
+		defaultMessage: 'Введите логин и пароль.',
+	},
+	elyByMissingTotp: {
+		id: 'minecraft-account.elyby.missing-totp',
+		defaultMessage: 'Введите код двухфакторной аутентификации.',
+	},
+	elyBy2faRequired: {
+		id: 'minecraft-account.elyby.2fa-required',
+		defaultMessage:
+			'Аккаунт защищён двухфакторной аутентификацией. Введите код из приложения-аутентификатора.',
+	},
+	elyByInvalid2fa: {
+		id: 'minecraft-account.elyby.invalid-2fa',
+		defaultMessage: 'Неверный код двухфакторной аутентификации. Попробуйте ещё раз.',
+	},
+	elyByInvalidCredentials: {
+		id: 'minecraft-account.elyby.invalid-credentials',
+		defaultMessage: 'Неверный логин или пароль Ely.by.',
+	},
+	elyByNoProfile: {
+		id: 'minecraft-account.elyby.no-profile',
+		defaultMessage: 'У этого аккаунта Ely.by нет игрового профиля Minecraft.',
+	},
+	elyByGenericError: {
+		id: 'minecraft-account.elyby.generic-error',
+		defaultMessage: 'Не удалось войти через Ely.by. Попробуйте ещё раз.',
 	},
 })
 </script>

@@ -2,8 +2,9 @@ use super::content::get_projects;
 use crate::ErrorKind;
 use crate::server_address::ServerAddress;
 use crate::state::{
-    Credentials, InstanceLink, ProcessMetadata, Settings, State,
-    game_options_sync_is_enabled, load_game_option_preferences,
+    Credentials, InstanceLink, MinecraftAccountProvider, ProcessMetadata,
+    Settings, State, game_options_sync_is_enabled,
+    load_game_option_preferences,
 };
 use crate::util::fetch;
 use crate::util::io::IOError;
@@ -241,8 +242,14 @@ async fn run_credentials(
         && !project_id.trim().is_empty()
     {
         let server_id = uuid::Uuid::new_v4().to_string();
+        let session_join_url =
+            if credentials.provider == MinecraftAccountProvider::ElyBy {
+                "https://authserver.ely.by/session/minecraft/join"
+            } else {
+                "https://sessionserver.mojang.com/session/minecraft/join"
+            };
         let join_result = fetch::INSECURE_REQWEST_CLIENT
-			.post("https://sessionserver.mojang.com/session/minecraft/join")
+			.post(session_join_url)
 			.json(&json!({
 				"accessToken": &credentials.access_token,
 				"selectedProfile": credentials.offline_profile.id.simple().to_string(),

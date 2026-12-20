@@ -9,10 +9,11 @@ import {
 	useVIntl,
 } from '@modrinth/ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { onBeforeUnmount, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import { useAppSettings } from '@/composables/use-app-settings.ts'
 import { injectAppSettingsModal } from '@/features/settings/app-settings-modal/context'
+import { get_default_user, users } from '@/helpers/auth'
 import {
 	type AppSettings,
 	appSettingsKeys,
@@ -111,6 +112,15 @@ const messages = defineMessages({
 		id: 'app.appearance-settings.hide-nametag.description',
 		defaultMessage: 'Hide your username above the player preview on the Skin selector page.',
 	},
+	showElyBySkinsTitle: {
+		id: 'app.appearance-settings.show-elyby-skins.title',
+		defaultMessage: 'Показывать скины Ely.by',
+	},
+	showElyBySkinsDescription: {
+		id: 'app.appearance-settings.show-elyby-skins.description',
+		defaultMessage:
+			'Показывать раздел Ely.by со скином вашего ника на странице выбора скинов.',
+	},
 	unknownPackWarningTitle: {
 		id: 'app.appearance-settings.unknown-pack-warning.title',
 		defaultMessage: 'Warn me before installing unknown modpacks',
@@ -139,9 +149,27 @@ type BehaviorSettingsState = {
 	compactInstanceCards: boolean
 	showPlayTime: boolean
 	hideNametag: boolean
+	showElyBySkins: boolean
 	warnOnUnknownModpacks: boolean
 	skipNonEssentialWarnings: boolean
 }
+
+type AccountSummary = {
+	profile?: { id?: string; name?: string }
+	provider?: 'microsoft' | 'elyby'
+}
+
+const accounts = ref<AccountSummary[]>([])
+const defaultUserId = ref<string | undefined>()
+
+const selectedAccountProvider = computed(
+	() =>
+		accounts.value.find((account) => account.profile?.id === defaultUserId.value)?.provider ??
+		'microsoft',
+)
+const showElyBySkinsToggle = computed(
+	() => accounts.value.length > 0 && selectedAccountProvider.value === 'microsoft',
+)
 
 const settingsQuery = useQuery(appSettingsQueryOptions())
 await settingsQuery.suspense()
@@ -157,6 +185,7 @@ function getBehaviorSettingsState(settings: AppSettings): BehaviorSettingsState 
 		skipNonEssentialWarnings: settings.skip_non_essential_warnings,
 		hideRightSidebar: settings.toggle_sidebar,
 		hideNametag: settings.hide_nametag_skins_page,
+		showElyBySkins: settings.show_ely_by_skins ?? true,
 	}
 }
 
@@ -186,6 +215,7 @@ const settingsMutation = useMutation({
 			hide_on_process_start: value.minimizeApp,
 			toggle_sidebar: value.hideRightSidebar,
 			hide_nametag_skins_page: value.hideNametag,
+			show_ely_by_skins: value.showElyBySkins,
 			refocus_on_game_close: value.refocusOnGameClose,
 			compact_instance_cards: value.compactInstanceCards,
 			show_play_time: value.showPlayTime,
@@ -203,6 +233,7 @@ const settingsMutation = useMutation({
 		appSettings.skipNonEssentialWarnings = value.skipNonEssentialWarnings
 		appSettings.toggleSidebar = value.hideRightSidebar
 		appSettings.hideNametagSkinsPage = value.hideNametag
+		appSettings.showElyBySkins = value.showElyBySkins
 	},
 	onMutate: () => queryClient.cancelQueries({ queryKey: appSettingsKeys.all }),
 	onError: handleError,
@@ -223,6 +254,15 @@ async function saveBehaviorSettings(): Promise<void> {
 }
 
 onMounted(() => {
+	void (async () => {
+		const [defaultId, userList] = await Promise.all([
+			get_default_user().catch(() => undefined),
+			users().catch(() => []),
+		])
+		defaultUserId.value = defaultId
+		accounts.value = Array.isArray(userList) ? userList : []
+	})()
+
 	settingsModal.registerUnsavedChangesController({
 		hasChanges: () => hasChanges.value,
 		getOriginal: () => saved.value,
@@ -344,6 +384,16 @@ onBeforeUnmount(() => {
 					<p class="m-0 mt-1">{{ formatMessage(messages.hideNametagDescription) }}</p>
 				</div>
 				<Toggle id="hide-nametag-skins-page" v-model="current.hideNametag" />
+			</div>
+
+			<div v-if="showElyBySkinsToggle" class="flex items-center justify-between gap-4">
+				<div>
+					<h3 class="m-0 text-lg font-semibold text-contrast">
+						{{ formatMessage(messages.showElyBySkinsTitle) }}
+					</h3>
+					<p class="m-0 mt-1">{{ formatMessage(messages.showElyBySkinsDescription) }}</p>
+				</div>
+				<Toggle id="show-ely-by-skins" v-model="current.showElyBySkins" />
 			</div>
 		</div>
 	</section>

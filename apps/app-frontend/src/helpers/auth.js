@@ -34,6 +34,21 @@ export async function login() {
 }
 
 /**
+ * Authenticate a user with Ely.by.
+ *
+ * @param {string} username Ely.by username or email
+ * @param {string} password Ely.by password
+ * @param {string | null | undefined} totp Two-factor authentication code, if required
+ */
+export async function elyby_login(username, password, totp) {
+	return await invoke('plugin:auth|elyby_login', {
+		username,
+		password,
+		totp: totp || null,
+	})
+}
+
+/**
  * Retrieves the default user
  * @return {Promise<UUID | undefined>}
  */

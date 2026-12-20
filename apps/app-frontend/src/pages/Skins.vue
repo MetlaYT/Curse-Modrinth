@@ -70,7 +70,7 @@ type VirtualSkinSectionListExpose = {
 }
 
 const PENDING_SKIN_REFRESH_DELAY_MS = 11_000
-const DEFAULT_SKIN_SECTION_SORT_ORDER = ['Default skins', 'Modrinth Pride']
+const DEFAULT_SKIN_SECTION_SORT_ORDER = ['Default skins', 'Ely.by', 'Modrinth Pride']
 const EARS_NOTICE_PLACEHOLDER = '__EARS_MOD_NAME__'
 const messages = defineMessages({
 	modrinthPrideSection: {
@@ -89,6 +89,24 @@ const messages = defineMessages({
 	defaultSkinsSection: {
 		id: 'app.skins.section.default-skins',
 		defaultMessage: 'Default skins',
+	},
+	elyBySection: {
+		id: 'app.skins.section.elyby',
+		defaultMessage: 'Ely.by',
+	},
+	elyByTooltip: {
+		id: 'app.skins.section.elyby.tooltip',
+		defaultMessage:
+			'Скин из вашего аккаунта Ely.by. Его можно только посмотреть — применить его в лицензионном аккаунте нельзя.',
+	},
+	elyByAccountNotice: {
+		id: 'app.skins.elyby-account.notice',
+		defaultMessage:
+			'Вы вошли через Ely.by. Скины Ely.by доступны только для просмотра — менять и применять скины можно в аккаунте Microsoft или на сайте ely.by.',
+	},
+	elyByPreviewOnlyTooltip: {
+		id: 'app.skins.elyby-preview-only.tooltip',
+		defaultMessage: 'Скин Ely.by доступен только для просмотра и не может быть применён.',
 	},
 	mineconEarth2017Section: {
 		id: 'app.skins.section.minecon-earth-2017',
@@ -346,11 +364,15 @@ const skinTexture = computedAsync(async () => {
 const capeTexture = computed(() => currentCape.value?.texture)
 const skinVariant = computed(() => selectedSkin.value?.variant)
 const skinNametag = computed(() => (appSettings.hideNametagSkinsPage ? undefined : username.value))
+const isElyByAccount = computed(() => currentUser.value?.provider === 'elyby')
 const isSkinManagementReadOnly = computed(
 	() =>
 		!!currentUser.value &&
-		(offline.value || (authServerQuery.isError.value && !authServerQuery.isLoading.value)),
+		(isElyByAccount.value ||
+			offline.value ||
+			(authServerQuery.isError.value && !authServerQuery.isLoading.value)),
 )
+const isElyByPreviewOnly = computed(() => selectedSkin.value?.source === 'elyby')
 const hasPendingSkinChange = computed(
 	() => !skinsMatch(selectedSkin.value, originalSelectedSkin.value),
 )
@@ -519,6 +541,8 @@ function getDefaultSkinSectionTitle(section?: string) {
 			return formatMessage(messages.wildernessBoundSection)
 		case 'Default skins':
 			return formatMessage(messages.defaultSkinsSection)
+		case 'Ely.by':
+			return formatMessage(messages.elyBySection)
 		default:
 			return section ?? formatMessage(messages.defaultSkinsSection)
 	}
@@ -528,6 +552,8 @@ function getDefaultSkinSectionInfoTooltip(section: string) {
 	switch (section) {
 		case 'Modrinth Pride':
 			return formatMessage(messages.modrinthPrideTooltip)
+		case 'Ely.by':
+			return formatMessage(messages.elyByTooltip)
 		default:
 			return undefined
 	}
@@ -542,6 +568,11 @@ function changeSkin(newSkin: Skin) {
 	if (isSkinManagementReadOnly.value) return
 
 	selectedSkin.value = newSkin
+}
+
+function editSkin(skin: Skin, event: MouseEvent) {
+	if (isSkinManagementReadOnly.value || skin.source === 'elyby') return
+	editSkinModal.value?.show(event, skin)
 }
 
 function resetSelectedSkin() {
@@ -660,9 +691,13 @@ async function reorderSavedSkins(orderedSkins: Skin[]) {
 	const orderedTextureKeys = orderedSkins.map((skin) => skin.texture_key)
 	const orderedTextureKeySet = new Set(orderedTextureKeys)
 	const remainingSavedSkins = previousSkins.filter(
-		(skin) => skin.source !== 'default' && !orderedTextureKeySet.has(skin.texture_key),
+		(skin) =>
+			(skin.source === 'custom' || skin.source === 'custom_external') &&
+			!orderedTextureKeySet.has(skin.texture_key),
 	)
-	const defaultSkins = previousSkins.filter((skin) => skin.source === 'default')
+	const defaultSkins = previousSkins.filter(
+		(skin) => skin.source === 'default' || skin.source === 'elyby',
+	)
 	const nextSavedSkins = [...orderedSkins, ...remainingSavedSkins]
 
 	skins.value = [...nextSavedSkins, ...defaultSkins]
@@ -776,7 +811,8 @@ async function applySelectedSkin() {
 		!skinToApply ||
 		!hasPendingSkinChange.value ||
 		isApplyingSkin.value ||
-		isSkinManagementReadOnly.value
+		isSkinManagementReadOnly.value ||
+		isElyByPreviewOnly.value
 	)
 		return
 
@@ -1162,15 +1198,22 @@ await loadSkins()
 									v-tooltip="
 										!currentUser
 											? formatMessage(messages.demoApplyTooltip)
-											: selectedSkinHasEarsFeatures
-												? formatMessage(messages.applyButton)
-												: undefined
+											: isElyByPreviewOnly
+												? formatMessage(messages.elyByPreviewOnlyTooltip)
+												: selectedSkinHasEarsFeatures
+													? formatMessage(messages.applyButton)
+													: undefined
 									"
 									type="colored"
 									color="brand"
 									size="lg"
 									class="skin-preview-action-button"
-									:disabled="!currentUser || isApplyingSkin || isSkinManagementReadOnly"
+									:disabled="
+										!currentUser ||
+										isApplyingSkin ||
+										isSkinManagementReadOnly ||
+										isElyByPreviewOnly
+									"
 									:aria-label="formatMessage(messages.applyButton)"
 									@click="applySelectedSkin"
 								>
@@ -1183,15 +1226,25 @@ await loadSkins()
 							</div>
 							<Button
 								v-else
+								v-tooltip="
+									isElyByPreviewOnly ? formatMessage(messages.elyByPreviewOnlyTooltip) : undefined
+								"
 								type="base"
 								size="lg"
 								class="skin-preview-action-button"
-								:disabled="!selectedSkin || isSkinManagementReadOnly"
-								@click="(e: MouseEvent) => selectedSkin && editSkinModal?.show(e, selectedSkin)"
+								:disabled="!selectedSkin || isSkinManagementReadOnly || isElyByPreviewOnly"
+								@click="(e: MouseEvent) => selectedSkin && editSkin(selectedSkin, e)"
 							>
 								<EditIcon />
 								{{ formatMessage(messages.editSkinButton) }}
 							</Button>
+
+							<p
+								v-if="isElyByPreviewOnly"
+								class="m-0 max-w-[340px] text-center text-sm leading-5 text-secondary"
+							>
+								{{ formatMessage(messages.elyByTooltip) }}
+							</p>
 
 							<div
 								v-if="selectedSkinHasEarsFeatures"
@@ -1262,6 +1315,15 @@ await loadSkins()
 		</div>
 
 		<div class="pt-2">
+			<div
+				v-if="isElyByAccount"
+				class="mb-4 flex items-start gap-3 rounded-[20px] border border-solid border-surface-5 bg-surface-3 p-4"
+			>
+				<InfoIcon class="mt-0.5 size-5 shrink-0 text-blue" />
+				<p class="m-0 text-sm leading-5 text-primary">
+					{{ formatMessage(messages.elyByAccountNotice) }}
+				</p>
+			</div>
 			<VirtualSkinSectionList
 				ref="skinSectionList"
 				:saved-skins="savedSkins"
@@ -1272,7 +1334,7 @@ await loadSkins()
 				:is-add-skin-button-drag-active="isAddSkinButtonDragActive"
 				:read-only="isSkinManagementReadOnly"
 				@select="changeSkin"
-				@edit="(skin, event) => editSkinModal?.show(event, skin)"
+				@edit="editSkin"
 				@delete="confirmDeleteSkin"
 				@reorder-saved-skins="reorderSavedSkins"
 				@add-skin="openAddSkinFileBrowser"

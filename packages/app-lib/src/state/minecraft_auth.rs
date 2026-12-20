@@ -5,7 +5,6 @@ use base64::Engine;
 use base64::prelude::{BASE64_STANDARD, BASE64_URL_SAFE_NO_PAD};
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use dashmap::DashMap;
-use futures::TryStreamExt;
 use heck::ToTitleCase;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
@@ -19,6 +18,7 @@ use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::json;
 use sha2::Digest;
+use sqlx::Row;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::error::Error;
@@ -34,7 +34,32 @@ use tokio::task;
 use url::Url;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MinecraftAccountProvider {
+    #[default]
+    #[serde(rename = "microsoft")]
+    Microsoft,
+    #[serde(rename = "elyby")]
+    ElyBy,
+}
+
+impl MinecraftAccountProvider {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Microsoft => "microsoft",
+            Self::ElyBy => "elyby",
+        }
+    }
+
+    fn from_db(value: &str) -> Self {
+        match value {
+            "elyby" => Self::ElyBy,
+            _ => Self::Microsoft,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MinecraftAuthStep {
     GetDeviceToken,
     SisuAuthenticate,
@@ -45,6 +70,9 @@ pub enum MinecraftAuthStep {
     MinecraftToken,
     MinecraftEntitlements,
     MinecraftProfile,
+    ElyByAuthenticate,
+    ElyByRefresh,
+    ElyByProfile,
 }
 
 #[derive(thiserror::Error, Debug)]
@@ -79,6 +107,18 @@ pub enum MinecraftAuthenticationError {
     NoSessionId,
     #[error("Error reading user hash")]
     NoUserHash,
+    #[error("Ely.by account is protected with two factor authentication")]
+    ElyByTwoFactorRequired,
+    #[error("Invalid Ely.by username or password")]
+    ElyByInvalidCredentials,
+    #[error("Invalid Ely.by two factor authentication code")]
+    ElyByInvalidTwoFactor,
+    #[error("Ely.by access token has expired")]
+    ElyByTokenExpired,
+    #[error("Ely.by account has no Minecraft profile")]
+    ElyByNoProfile,
+    #[error("Ely.by error: {message}")]
+    ElyBy { message: String },
 }
 
 #[derive(Deserialize)]
@@ -95,6 +135,14 @@ struct XboxErrorResponse {
 impl MinecraftAuthenticationError {
     pub(crate) fn code(&self) -> &'static str {
         match self {
+            Self::ElyByTwoFactorRequired => "minecraft_auth_elyby_2fa_required",
+            Self::ElyByInvalidCredentials => {
+                "minecraft_auth_elyby_invalid_credentials"
+            }
+            Self::ElyByInvalidTwoFactor => "minecraft_auth_elyby_invalid_2fa",
+            Self::ElyByTokenExpired => "minecraft_auth_elyby_token_expired",
+            Self::ElyByNoProfile => "minecraft_auth_elyby_no_profile",
+            Self::ElyBy { .. } => "minecraft_auth_elyby_error",
             Self::DeserializeResponse {
                 step: MinecraftAuthStep::RefreshOAuthToken,
                 ..
@@ -157,16 +205,17 @@ impl MinecraftAuthenticationError {
     }
 
     fn is_invalid_grant(&self) -> bool {
-        matches!(
-            self,
-            Self::DeserializeResponse {
-                step: MinecraftAuthStep::RefreshOAuthToken,
-                raw,
-                status_code: StatusCode::BAD_REQUEST,
-                ..
-            } if serde_json::from_str::<OAuthErrorResponse>(raw)
-                .is_ok_and(|response| response.error == "invalid_grant")
-        )
+        matches!(self, Self::ElyByTokenExpired)
+            || matches!(
+                self,
+                Self::DeserializeResponse {
+                    step: MinecraftAuthStep::RefreshOAuthToken,
+                    raw,
+                    status_code: StatusCode::BAD_REQUEST,
+                    ..
+                } if serde_json::from_str::<OAuthErrorResponse>(raw)
+                    .is_ok_and(|response| response.error == "invalid_grant")
+            )
     }
 }
 
@@ -246,6 +295,7 @@ pub async fn login_finish(
         expires: oauth_token.date
             + Duration::seconds(oauth_token.value.expires_in as i64),
         active: true,
+        provider: MinecraftAccountProvider::Microsoft,
     };
 
     // During login, we need to fetch the online profile at least once to get the
@@ -281,6 +331,8 @@ pub struct Credentials {
     pub refresh_token: String,
     pub expires: DateTime<Utc>,
     pub active: bool,
+    #[serde(default)]
+    pub provider: MinecraftAccountProvider,
 }
 
 /// An entry in the player profile cache, keyed by player UUID.
@@ -346,6 +398,18 @@ impl Credentials {
         // other operations that depend on a fresh token 5 minutes to complete
         // from now, and deal with some classes of clock skew
         if self.expires > Utc::now() + Duration::minutes(5) {
+            return Ok(());
+        }
+
+        if self.provider == MinecraftAccountProvider::ElyBy {
+            let response =
+                elyby_refresh(&self.access_token, &self.refresh_token).await?;
+            self.access_token = response.access_token;
+            if let Some(client_token) = response.client_token {
+                self.refresh_token = client_token;
+            }
+            self.expires = elyby_token_expiry(&self.access_token);
+            self.upsert(exec).await?;
             return Ok(());
         }
 
@@ -468,7 +532,18 @@ impl Credentials {
             stale_profile
         };
 
-        match minecraft_profile(&self.access_token).await {
+        let profile_result = if self.provider == MinecraftAccountProvider::ElyBy
+        {
+            elyby_online_profile(
+                &self.offline_profile.name,
+                self.offline_profile.id,
+            )
+            .await
+        } else {
+            minecraft_profile(&self.access_token).await
+        };
+
+        match profile_result {
             Ok(profile) => {
                 let profile = Arc::new(profile);
                 let cache_entry = ProfileCacheEntry::Hit(Arc::clone(&profile));
@@ -585,13 +660,13 @@ impl Credentials {
     pub async fn get_active(
         exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite> + Copy,
     ) -> crate::Result<Option<Self>> {
-        let res = sqlx::query!(
+        let res = sqlx::query(
             "
             SELECT
-                uuid, active, username, access_token, refresh_token, expires
+                uuid, active, username, access_token, refresh_token, expires, provider
             FROM minecraft_users
             WHERE active = TRUE
-            "
+            ",
         )
         .fetch_optional(exec)
         .await?;
@@ -600,17 +675,21 @@ impl Credentials {
             Some(x) => {
                 let mut credentials = Self {
                     offline_profile: MinecraftProfile {
-                        id: Uuid::parse_str(&x.uuid).unwrap_or_default(),
-                        name: x.username,
+                        id: Uuid::parse_str(&x.try_get::<String, _>("uuid")?)
+                            .unwrap_or_default(),
+                        name: x.try_get("username")?,
                         ..MinecraftProfile::default()
                     },
-                    access_token: x.access_token,
-                    refresh_token: x.refresh_token,
+                    access_token: x.try_get("access_token")?,
+                    refresh_token: x.try_get("refresh_token")?,
                     expires: Utc
-                        .timestamp_opt(x.expires, 0)
+                        .timestamp_opt(x.try_get("expires")?, 0)
                         .single()
                         .unwrap_or_else(Utc::now),
-                    active: x.active == 1,
+                    active: x.try_get::<i64, _>("active")? == 1,
+                    provider: MinecraftAccountProvider::from_db(
+                        &x.try_get::<String, _>("provider")?,
+                    ),
                 };
                 credentials.refresh(exec).await.ok();
                 Some(credentials)
@@ -622,39 +701,40 @@ impl Credentials {
     pub async fn get_all(
         exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite> + Copy,
     ) -> crate::Result<DashMap<Uuid, Self>> {
-        let res = sqlx::query!(
+        let rows = sqlx::query(
             "
             SELECT
-                uuid, active, username, access_token, refresh_token, expires
+                uuid, active, username, access_token, refresh_token, expires, provider
             FROM minecraft_users
-            "
+            ",
         )
-        .fetch(exec)
-        .try_fold(DashMap::new(), |acc, x| {
-            let uuid = Uuid::parse_str(&x.uuid).unwrap_or_default();
+        .fetch_all(exec)
+        .await?;
+
+        let res = DashMap::new();
+        for x in rows {
+            let uuid = Uuid::parse_str(&x.try_get::<String, _>("uuid")?)
+                .unwrap_or_default();
             let mut credentials = Self {
                 offline_profile: MinecraftProfile {
                     id: uuid,
-                    name: x.username,
+                    name: x.try_get("username")?,
                     ..MinecraftProfile::default()
                 },
-                access_token: x.access_token,
-                refresh_token: x.refresh_token,
+                access_token: x.try_get("access_token")?,
+                refresh_token: x.try_get("refresh_token")?,
                 expires: Utc
-                    .timestamp_opt(x.expires, 0)
+                    .timestamp_opt(x.try_get("expires")?, 0)
                     .single()
                     .unwrap_or_else(Utc::now),
-                active: x.active == 1,
+                active: x.try_get::<i64, _>("active")? == 1,
+                provider: MinecraftAccountProvider::from_db(
+                    &x.try_get::<String, _>("provider")?,
+                ),
             };
-
-            async move {
-                credentials.refresh(exec).await.ok();
-                acc.insert(uuid, credentials);
-
-                Ok(acc)
-            }
-        })
-        .await?;
+            credentials.refresh(exec).await.ok();
+            res.insert(uuid, credentials);
+        }
 
         Ok(res)
     }
@@ -668,7 +748,7 @@ impl Credentials {
         let uuid = profile.id.as_hyphenated().to_string();
 
         if self.active {
-            sqlx::query!(
+            sqlx::query(
                 "
                 UPDATE minecraft_users
                 SET active = FALSE
@@ -678,26 +758,28 @@ impl Credentials {
             .await?;
         }
 
-        sqlx::query!(
+        sqlx::query(
             "
-            INSERT INTO minecraft_users (uuid, active, username, access_token, refresh_token, expires)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO minecraft_users (uuid, active, username, access_token, refresh_token, expires, provider)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             ON CONFLICT (uuid) DO UPDATE SET
                 active = $2,
                 username = $3,
                 access_token = $4,
                 refresh_token = $5,
-                expires = $6
+                expires = $6,
+                provider = $7
             ",
-            uuid,
-            self.active,
-            profile.name,
-            self.access_token,
-            self.refresh_token,
-            expires,
         )
-            .execute(exec)
-            .await?;
+        .bind(&uuid)
+        .bind(self.active)
+        .bind(&profile.name)
+        .bind(&self.access_token)
+        .bind(&self.refresh_token)
+        .bind(expires)
+        .bind(self.provider.as_str())
+        .execute(exec)
+        .await?;
 
         Ok(())
     }
@@ -751,12 +833,13 @@ impl Serialize for Credentials {
                 ),
         };
 
-        let mut ser = serializer.serialize_struct("Credentials", 5)?;
+        let mut ser = serializer.serialize_struct("Credentials", 6)?;
         ser.serialize_field("profile", &*profile)?;
         ser.serialize_field("access_token", &self.access_token)?;
         ser.serialize_field("refresh_token", &self.refresh_token)?;
         ser.serialize_field("expires", &self.expires)?;
         ser.serialize_field("active", &self.active)?;
+        ser.serialize_field("provider", &self.provider)?;
         ser.end()
     }
 }
@@ -1527,6 +1610,384 @@ async fn minecraft_entitlements(
             status_code: status,
         }
     })
+}
+
+const ELY_BY_AUTH_BASE: &str = "https://authserver.ely.by";
+const ELY_BY_SKINS_BASE: &str = "https://skinsystem.ely.by";
+
+#[derive(Deserialize, Debug)]
+struct ElyByProfileRef {
+    id: String,
+    name: String,
+}
+
+#[derive(Deserialize, Debug)]
+struct ElyByAuthResponse {
+    #[serde(rename = "accessToken")]
+    access_token: String,
+    #[serde(rename = "clientToken")]
+    client_token: Option<String>,
+    #[serde(rename = "selectedProfile")]
+    selected_profile: Option<ElyByProfileRef>,
+    #[serde(rename = "availableProfiles", default)]
+    available_profiles: Vec<ElyByProfileRef>,
+}
+
+#[derive(Deserialize, Debug)]
+struct ElyByErrorBody {
+    #[allow(dead_code)]
+    error: Option<String>,
+    #[serde(rename = "errorMessage")]
+    error_message: Option<String>,
+}
+
+#[derive(Deserialize, Debug, Default)]
+struct ElyByTexturesResponse {
+    #[serde(rename = "SKIN")]
+    skin: Option<ElyByTexture>,
+    #[serde(rename = "CAPE")]
+    cape: Option<ElyByTexture>,
+}
+
+#[derive(Deserialize, Debug)]
+struct ElyByTexture {
+    url: String,
+    #[serde(default)]
+    metadata: Option<ElyByTextureMetadata>,
+}
+
+#[derive(Deserialize, Debug)]
+struct ElyByTextureMetadata {
+    model: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ElyBySkinTexture {
+    pub url: Url,
+    pub variant: MinecraftSkinVariant,
+    pub texture_key: Arc<str>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ElyByTextures {
+    pub skin: Option<ElyBySkinTexture>,
+    pub cape_url: Option<Url>,
+}
+
+fn elyby_https_url(raw: &str) -> Result<Url, MinecraftAuthenticationError> {
+    let mut url = Url::parse(raw).map_err(|err| {
+        MinecraftAuthenticationError::ElyBy {
+            message: format!("invalid texture URL: {err}"),
+        }
+    })?;
+    if url.scheme() == "http" {
+        let _ = url.set_scheme("https");
+    }
+    Ok(url)
+}
+
+fn elyby_texture_key(url: &Url) -> Arc<str> {
+    url.path_segments()
+        .and_then(|mut segments| segments.next_back())
+        .filter(|name| !name.is_empty())
+        .map(Arc::from)
+        .unwrap_or_else(|| Arc::from("elyby-skin"))
+}
+
+/// Fetches the current skin and cape textures from the Ely.by skin system.
+/// Returns `None` when the player has no textures configured.
+pub async fn fetch_ely_by_textures(
+    nickname: &str,
+) -> Result<Option<ElyByTextures>, MinecraftAuthenticationError> {
+    let url = format!("{ELY_BY_SKINS_BASE}/textures/{nickname}");
+    let res = INSECURE_REQWEST_CLIENT
+        .get(&url)
+        .header("Accept", "application/json")
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|source| MinecraftAuthenticationError::Request {
+            source,
+            step: MinecraftAuthStep::ElyByProfile,
+        })?;
+
+    let status = res.status();
+    if status == StatusCode::NO_CONTENT || status == StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+
+    let text = res.text().await.map_err(|source| {
+        MinecraftAuthenticationError::Request {
+            source,
+            step: MinecraftAuthStep::ElyByProfile,
+        }
+    })?;
+
+    if !status.is_success() {
+        return Err(MinecraftAuthenticationError::ElyBy {
+            message: format!(
+                "failed to fetch textures for {nickname}: HTTP {status}"
+            ),
+        });
+    }
+
+    let raw = serde_json::from_str::<ElyByTexturesResponse>(&text)
+        .map_err(|source| {
+            MinecraftAuthenticationError::DeserializeResponse {
+                source,
+                raw: text,
+                step: MinecraftAuthStep::ElyByProfile,
+                status_code: status,
+            }
+        })?;
+
+    let skin = match raw.skin {
+        Some(skin) => {
+            let url = elyby_https_url(&skin.url)?;
+            let variant = skin
+                .metadata
+                .and_then(|metadata| metadata.model)
+                .map(|model| model.to_lowercase())
+                .filter(|model| model == "slim")
+                .map_or(MinecraftSkinVariant::Classic, |_| {
+                    MinecraftSkinVariant::Slim
+                });
+            let texture_key = elyby_texture_key(&url);
+            Some(ElyBySkinTexture {
+                url,
+                variant,
+                texture_key,
+            })
+        }
+        None => None,
+    };
+
+    let cape_url = match raw.cape {
+        Some(cape) => Some(elyby_https_url(&cape.url)?),
+        None => None,
+    };
+
+    Ok(Some(ElyByTextures { skin, cape_url }))
+}
+
+async fn elyby_online_profile(
+    nickname: &str,
+    id: Uuid,
+) -> Result<MinecraftProfile, MinecraftAuthenticationError> {
+    let textures = fetch_ely_by_textures(nickname).await?;
+    let mut profile = MinecraftProfile {
+        id,
+        name: nickname.to_string(),
+        ..MinecraftProfile::default()
+    };
+
+    if let Some(textures) = textures {
+        if let Some(skin) = textures.skin {
+            profile.skins.push(MinecraftSkin {
+                id: Uuid::new_v4(),
+                state: MinecraftCharacterExpressionState::Active,
+                url: Arc::new(skin.url),
+                texture_key: Some(skin.texture_key),
+                variant: skin.variant,
+                name: None,
+            });
+        }
+        if let Some(cape_url) = textures.cape_url {
+            profile.capes.push(MinecraftCape {
+                id: Uuid::new_v4(),
+                state: MinecraftCharacterExpressionState::Active,
+                url: Arc::new(cape_url),
+                name: Arc::from("Ely.by Cape"),
+            });
+        }
+    }
+
+    profile.fetch_time = Some(Instant::now());
+    Ok(profile)
+}
+
+fn elyby_token_expiry(access_token: &str) -> DateTime<Utc> {
+    access_token
+        .split('.')
+        .nth(1)
+        .and_then(|payload| BASE64_URL_SAFE_NO_PAD.decode(payload).ok())
+        .and_then(|bytes| {
+            serde_json::from_slice::<serde_json::Value>(&bytes).ok()
+        })
+        .and_then(|value| value.get("exp").and_then(|exp| exp.as_i64()))
+        .and_then(|exp| Utc.timestamp_opt(exp, 0).single())
+        .unwrap_or_else(|| Utc::now() + Duration::hours(24))
+}
+
+async fn elyby_auth_request(
+    endpoint: &str,
+    body: serde_json::Value,
+    step: MinecraftAuthStep,
+    used_totp: bool,
+) -> Result<ElyByAuthResponse, MinecraftAuthenticationError> {
+    let res = INSECURE_REQWEST_CLIENT
+        .post(format!("{ELY_BY_AUTH_BASE}{endpoint}"))
+        .header("Accept", "application/json")
+        .json(&body)
+        .timeout(std::time::Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|source| MinecraftAuthenticationError::Request {
+            source,
+            step,
+        })?;
+
+    let status = res.status();
+    let text = res
+        .text()
+        .await
+        .map_err(|source| MinecraftAuthenticationError::Request {
+            source,
+            step,
+        })?;
+
+    if status.is_success() {
+        return serde_json::from_str::<ElyByAuthResponse>(&text).map_err(
+            |source| MinecraftAuthenticationError::DeserializeResponse {
+                source,
+                raw: text,
+                step,
+                status_code: status,
+            },
+        );
+    }
+
+    if let Ok(error_body) = serde_json::from_str::<ElyByErrorBody>(&text) {
+        let message = error_body.error_message.unwrap_or_default();
+        let lower = message.to_lowercase();
+        if lower.contains("two factor")
+            || lower.contains("two-factor")
+            || lower.contains("2fa")
+        {
+            return Err(MinecraftAuthenticationError::ElyByTwoFactorRequired);
+        }
+
+        if step == MinecraftAuthStep::ElyByRefresh {
+            return Err(MinecraftAuthenticationError::ElyByTokenExpired);
+        }
+
+        if step == MinecraftAuthStep::ElyByAuthenticate {
+            return Err(if used_totp {
+                MinecraftAuthenticationError::ElyByInvalidTwoFactor
+            } else {
+                MinecraftAuthenticationError::ElyByInvalidCredentials
+            });
+        }
+
+        return Err(MinecraftAuthenticationError::ElyBy {
+            message: if message.is_empty() {
+                format!("HTTP {status}")
+            } else {
+                message
+            },
+        });
+    }
+
+    if step == MinecraftAuthStep::ElyByRefresh
+        && (status == StatusCode::UNAUTHORIZED
+            || status == StatusCode::FORBIDDEN
+            || status == StatusCode::BAD_REQUEST)
+    {
+        return Err(MinecraftAuthenticationError::ElyByTokenExpired);
+    }
+
+    if step == MinecraftAuthStep::ElyByAuthenticate {
+        return Err(if used_totp {
+            MinecraftAuthenticationError::ElyByInvalidTwoFactor
+        } else {
+            MinecraftAuthenticationError::ElyByInvalidCredentials
+        });
+    }
+
+    Err(MinecraftAuthenticationError::ElyBy {
+        message: format!("HTTP {status}"),
+    })
+}
+
+async fn elyby_refresh(
+    access_token: &str,
+    client_token: &str,
+) -> Result<ElyByAuthResponse, MinecraftAuthenticationError> {
+    elyby_auth_request(
+        "/auth/refresh",
+        json!({
+            "accessToken": access_token,
+            "clientToken": client_token,
+            "requestUser": true,
+        }),
+        MinecraftAuthStep::ElyByRefresh,
+        false,
+    )
+    .await
+}
+
+/// Authenticates an Ely.by account with a username/email and password.
+/// If the account has two-factor authentication enabled, the first request
+/// returns a two-factor-required error and the caller should retry with `totp`.
+#[tracing::instrument(skip(password, totp, exec))]
+pub async fn elyby_login(
+    username: &str,
+    password: &str,
+    totp: Option<&str>,
+    exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite> + Copy,
+) -> crate::Result<Credentials> {
+    let username = username.trim();
+    let totp = totp.map(str::trim).filter(|value| !value.is_empty());
+    let password_field = match totp {
+        Some(totp) => format!("{password}:{totp}"),
+        None => password.to_string(),
+    };
+    let generated_client_token = Uuid::new_v4().to_string();
+
+    let response = elyby_auth_request(
+        "/auth/authenticate",
+        json!({
+            "username": username,
+            "password": password_field,
+            "clientToken": generated_client_token,
+            "requestUser": true,
+        }),
+        MinecraftAuthStep::ElyByAuthenticate,
+        totp.is_some(),
+    )
+    .await?;
+
+    let selected_profile = response
+        .selected_profile
+        .or_else(|| response.available_profiles.into_iter().next())
+        .ok_or(MinecraftAuthenticationError::ElyByNoProfile)?;
+    let profile_id = Uuid::parse_str(&selected_profile.id)?;
+
+    let access_token = response.access_token;
+    let expires = elyby_token_expiry(&access_token);
+    let mut credentials = Credentials {
+        offline_profile: MinecraftProfile {
+            id: profile_id,
+            name: selected_profile.name.clone(),
+            ..MinecraftProfile::default()
+        },
+        access_token,
+        refresh_token: response
+            .client_token
+            .unwrap_or(generated_client_token),
+        expires,
+        active: true,
+        provider: MinecraftAccountProvider::ElyBy,
+    };
+
+    // Hydrate the profile immediately so cached name/UUID are accurate.
+    if let Some(online_profile) = credentials.online_profile().await {
+        credentials.offline_profile.id = online_profile.id;
+        credentials.offline_profile.name = online_profile.name.clone();
+    }
+
+    credentials.upsert(exec).await?;
+    Ok(credentials)
 }
 
 // auth utils
