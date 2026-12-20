@@ -2029,7 +2029,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 				placement="right-end"
 				:distance="4"
 			>
-				<LogInIcon class="!text-brand" />
+				<CurseModrinthIcon class="size-6" />
 				<template
 					v-for="account in accountSwitcherAccounts"
 					:key="account.user_id"

@@ -27,14 +27,21 @@
 	>
 		<template #title>
 			<div class="flex gap-2 w-full min-w-0">
-				<Avatar
-					size="36px"
-					:src="
-						selectedAccount
-							? avatarUrl
-							: 'https://launcher-files.modrinth.com/assets/steve_head.png'
-					"
-				/>
+				<span class="relative inline-flex shrink-0">
+					<Avatar
+						size="36px"
+						:src="
+							selectedAccount
+								? avatarUrl
+								: 'https://launcher-files.modrinth.com/assets/steve_head.png'
+						"
+					/>
+					<span
+						class="pointer-events-none absolute -bottom-1 -right-1 flex size-4 items-center justify-center rounded-full bg-[#161a1d] p-[2px] shadow"
+					>
+						<CurseModrinthIcon class="size-full" />
+					</span>
+				</span>
 				<div class="flex flex-col items-start w-full min-w-0">
 					<span class="truncate w-full text-left">{{
 						selectedAccount ? selectedAccount.profile.name : formatMessage(messages.selectAccount)
@@ -61,7 +68,14 @@
 							class="w-5 h-5 text-brand shrink-0"
 						/>
 						<RadioButtonIcon v-else class="w-5 h-5 text-secondary shrink-0" />
-						<Avatar :src="getAccountAvatarUrl(account)" size="24px" />
+						<span class="relative inline-flex shrink-0">
+							<Avatar :src="getAccountAvatarUrl(account)" size="24px" />
+							<span
+								class="pointer-events-none absolute -bottom-0.5 -right-0.5 flex size-3 items-center justify-center rounded-full bg-[#161a1d] p-[1.5px] shadow"
+							>
+								<CurseModrinthIcon class="size-full" />
+							</span>
+						</span>
 						<p
 							class="m-0 truncate min-w-0"
 							:class="
@@ -211,6 +225,7 @@ import type { Ref } from 'vue'
 import { computed, onUnmounted, ref } from 'vue'
 
 import { useAppEvent } from '@/composables/use-app-event'
+import CurseModrinthIcon from '@/components/brand/CurseModrinthIcon.vue'
 import { handleSevereError } from '@/composables/use-error.js'
 import { trackEvent } from '@/helpers/analytics'
 import {
