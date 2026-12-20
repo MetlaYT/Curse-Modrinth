@@ -2,6 +2,7 @@
 import {
 	CodeIcon,
 	CoffeeIcon,
+	CurseForgeIcon,
 	EyeOffIcon,
 	GaugeIcon,
 	HeartHandshakeIcon,
@@ -11,6 +12,7 @@ import {
 	PaintbrushIcon,
 	RefreshCwIcon,
 	Settings2Icon,
+	SparklesIcon,
 	ToggleRightIcon,
 	UserIcon,
 	WindowIcon,
@@ -44,6 +46,8 @@ import LanguageSettings from '@/features/settings/display/language-settings.vue'
 import JavaAndMemorySettings from '@/features/settings/instance-defaults/java-and-memory-settings/index.vue'
 import LaunchHooksSettings from '@/features/settings/instance-defaults/launch-hooks-settings.vue'
 import WindowSettings from '@/features/settings/instance-defaults/window-settings.vue'
+import AiSettings from '@/features/settings/integrations/ai-settings.vue'
+import CurseForgeSettings from '@/features/settings/integrations/curseforge-settings.vue'
 import type { InstanceDefaultsTab } from '@/features/settings/settings-actions'
 import SyncingSettings from '@/features/settings/syncing/syncing-settings.vue'
 import ResourceManagementSettings from '@/features/settings/system/resource-management-settings/index.vue'
@@ -83,6 +87,10 @@ const tabCategories = defineMessages({
 	system: {
 		id: 'app.settings.sidebar.label.system',
 		defaultMessage: 'System',
+	},
+	integrations: {
+		id: 'app.settings.sidebar.label.integrations',
+		defaultMessage: 'Integrations',
 	},
 })
 
@@ -206,6 +214,24 @@ const tabs = [
 		icon: WrenchIcon,
 		content: TroubleshootingSettings,
 	},
+	{
+		name: defineMessage({
+			id: 'app.settings.tabs.curseforge',
+			defaultMessage: 'CurseForge',
+		}),
+		category: tabCategories.integrations,
+		icon: CurseForgeIcon,
+		content: CurseForgeSettings,
+	},
+	{
+		name: defineMessage({
+			id: 'app.settings.tabs.ai',
+			defaultMessage: 'AI assistant',
+		}),
+		category: tabCategories.integrations,
+		icon: SparklesIcon,
+		content: AiSettings,
+	},
 ]
 
 const availableTabs = computed(() =>
@@ -293,6 +319,18 @@ function showSyncedOptions(): void {
 	modal.value?.show()
 }
 
+function showIntegrations(tab: 'curseforge' | 'ai'): void {
+	const content = {
+		curseforge: CurseForgeSettings,
+		ai: AiSettings,
+	}[tab]
+	const tabIndex = availableTabs.value.findIndex((entry) => entry.content === content)
+	if (tabIndex >= 0) {
+		modal.value?.setTab(tabIndex)
+	}
+	modal.value?.show()
+}
+
 function showInstanceDefaults(tab: InstanceDefaultsTab): void {
 	const content = {
 		java: JavaAndMemorySettings,
@@ -306,7 +344,14 @@ function showInstanceDefaults(tab: InstanceDefaultsTab): void {
 	modal.value?.show()
 }
 
-defineExpose({ show, showProfile, showFeatureFlags, showSyncedOptions, showInstanceDefaults })
+defineExpose({
+	show,
+	showProfile,
+	showFeatureFlags,
+	showSyncedOptions,
+	showInstanceDefaults,
+	showIntegrations,
+})
 
 const { progress, version: downloadingVersion } = injectAppUpdateDownloadProgress()
 

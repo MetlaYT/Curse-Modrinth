@@ -357,6 +357,7 @@ const hasPendingSkinChange = computed(
 
 let userCheckInterval: number | null = null
 let pendingSkinRefreshTimeout: number | null = null
+let isCheckingUserChanges = false
 let unlistenAddSkinDragDrop: UnlistenFn | null = null
 let isUnmounted = false
 
@@ -1023,7 +1024,7 @@ watch(isSkinManagementReadOnly, (readOnly) => {
 onMounted(() => {
 	window.addEventListener('offline', onOffline)
 	window.addEventListener('online', onOnline)
-	userCheckInterval = window.setInterval(checkUserChanges, 250)
+	userCheckInterval = window.setInterval(checkUserChanges, 1000)
 	void setupAddSkinDragDropListener()
 })
 
@@ -1057,6 +1058,8 @@ function onOnline() {
 }
 
 async function checkUserChanges() {
+	if (isCheckingUserChanges || document.visibilityState === 'hidden') return
+	isCheckingUserChanges = true
 	try {
 		const defaultId = await get_default_user()
 		if (defaultId !== currentUserId.value) {
@@ -1069,6 +1072,8 @@ async function checkUserChanges() {
 		if (currentUser.value && error instanceof Error) {
 			handleError(error)
 		}
+	} finally {
+		isCheckingUserChanges = false
 	}
 }
 
@@ -1180,6 +1185,7 @@ await loadSkins()
 								v-else
 								type="base"
 								size="lg"
+								class="skin-preview-action-button"
 								:disabled="!selectedSkin || isSkinManagementReadOnly"
 								@click="(e: MouseEvent) => selectedSkin && editSkinModal?.show(e, selectedSkin)"
 							>
@@ -1311,6 +1317,19 @@ await loadSkins()
 <style lang="scss" scoped>
 .skin-preview-subtitle {
 	container-type: inline-size;
+}
+
+.skin-preview-action-button {
+	transition: none !important;
+	filter: none !important;
+}
+
+.skin-preview-action-button.button-frame--colored:not(:disabled):hover {
+	background-color: color-mix(in srgb, var(--color-brand) 84%, #000) !important;
+}
+
+.skin-preview-action-button.button-frame--base:not(:disabled):hover {
+	background-color: var(--surface-5) !important;
 }
 
 .ears-feature-toggle-switch {

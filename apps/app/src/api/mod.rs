@@ -29,6 +29,7 @@ mod ads_occlusion_windows;
 pub mod cache;
 pub mod files;
 pub mod friends;
+pub mod integrations;
 pub mod worlds;
 
 mod oauth_utils;

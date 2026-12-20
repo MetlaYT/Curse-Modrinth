@@ -4,6 +4,11 @@
 		ref="skinPreviewContainer"
 		class="relative w-full h-full overflow-visible cursor-grab"
 		@click="onCanvasClick"
+		@pointerenter="onPreviewPointerEnter"
+		@pointerleave="onPreviewPointerLeave"
+		@pointerdown="onPreviewPointerDown"
+		@pointerup="onPreviewPointerUp"
+		@pointercancel="onPreviewPointerUp"
 	>
 		<div
 			data-skin-preview-debug="controls"
@@ -46,13 +51,10 @@
 
 		<TresCanvas
 			alpha
-			:antialias="true"
+			render-mode="on-demand"
+			:antialias="false"
 			:dpr="rendererDpr"
-			:renderer-options="{
-				outputColorSpace: THREE.SRGBColorSpace,
-				toneMapping: THREE.NoToneMapping,
-				toneMappingExposure: 10.0,
-			}"
+			:renderer-options="rendererOptions"
 			class="transition-opacity duration-500"
 			:class="{ 'opacity-0': !isPreviewVisible, 'opacity-100': isPreviewVisible }"
 			@pointerdown="onPointerDown"
@@ -60,6 +62,7 @@
 			@pointerup="onPointerUp"
 			@pointerleave="onPointerUp"
 		>
+			<SkinPreviewRenderInvalidator :tick="renderTick" />
 			<Suspense>
 				<Group
 					:rotation="animatedModelGroupRotation"
@@ -102,10 +105,11 @@
 
 <script setup lang="ts">
 import { ClassicPlayerModel, SlimPlayerModel, UnfoldHorizontalIcon } from '@modrinth/assets'
-import { TresCanvas } from '@tresjs/core'
+import { TresCanvas, useTresContext } from '@tresjs/core'
 import * as THREE from 'three'
 import {
 	computed,
+	defineComponent,
 	nextTick,
 	onMounted,
 	onUnmounted,
@@ -188,7 +192,68 @@ const selectedModelSrc = computed(() =>
 	props.variant === 'SLIM' ? SlimPlayerModel : ClassicPlayerModel,
 )
 
+const isPreviewInViewport = ref(true)
+const isPageVisible = ref(
+	typeof document === 'undefined' ? true : document.visibilityState !== 'hidden',
+)
+const isAnimationPaused = computed(() => !isPreviewInViewport.value || !isPageVisible.value)
+const renderTick = ref(0)
+const isPreviewHovered = ref(false)
+const isPointerDown = ref(false)
+const isInteractionBurst = ref(false)
+let interactionBurstTimeout: number | null = null
+
+function requestRender() {
+	renderTick.value++
+}
+
+function clearInteractionBurst() {
+	if (interactionBurstTimeout !== null) {
+		window.clearTimeout(interactionBurstTimeout)
+		interactionBurstTimeout = null
+	}
+}
+
+function startInteractionBurst() {
+	clearInteractionBurst()
+	isInteractionBurst.value = true
+	interactionBurstTimeout = window.setTimeout(() => {
+		isInteractionBurst.value = false
+		interactionBurstTimeout = null
+		requestRender()
+	}, 1200)
+}
+
+function onPreviewPointerEnter(event: PointerEvent) {
+	if (event.pointerType !== 'touch') {
+		isPreviewHovered.value = true
+	}
+}
+
+function onPreviewPointerLeave() {
+	isPreviewHovered.value = false
+}
+
+function onPreviewPointerDown() {
+	isPointerDown.value = true
+	startInteractionBurst()
+}
+
+function onPreviewPointerUp() {
+	isPointerDown.value = false
+}
+
+function onWindowBlur() {
+	isPreviewHovered.value = false
+	isPointerDown.value = false
+}
+
+const isAnimationEngaged = computed(
+	() => isPreviewHovered.value || isPointerDown.value || isInteractionBurst.value,
+)
+
 let subtitleResizeObserver: ResizeObserver | undefined
+let previewIntersectionObserver: IntersectionObserver | undefined
 
 function getSubtitleLayoutRoot(element: HTMLElement) {
 	const elementChildren = Array.from(element.children).filter(
@@ -254,7 +319,11 @@ const {
 	playAnimation,
 	playClickInteraction,
 	stopAnimations,
-} = useSkinPreviewAnimation(toRef(props, 'animationConfig'))
+} = useSkinPreviewAnimation(toRef(props, 'animationConfig'), {
+	isPaused: isAnimationPaused,
+	isEngaged: isAnimationEngaged,
+	onRenderFrame: requestRender,
+})
 
 const {
 	ignoreControlClick,
@@ -325,12 +394,65 @@ const {
 	isModelLoaded,
 })
 
-const rendererDpr: [number, number] = [1, 1.5]
+const rendererDpr: [number, number] = [1, 1]
+const rendererOptions = {
+	outputColorSpace: THREE.SRGBColorSpace,
+	toneMapping: THREE.NoToneMapping,
+	toneMappingExposure: 10.0,
+}
 const radialSpotlightShader = createRadialSpotlightShader()
 const isReady = computed(() => isModelLoaded.value && isTextureLoaded.value && hasResolvedFit.value)
 const { isPreviewVisible, showLoading } = useSkinPreviewLoading(isReady)
 
-onMounted(observeSubtitleElement)
+const SkinPreviewRenderInvalidator = defineComponent({
+	name: 'SkinPreviewRenderInvalidator',
+	props: {
+		tick: {
+			type: Number,
+			default: 0,
+		},
+	},
+	setup(componentProps) {
+		const { invalidate } = useTresContext()
+
+		watch(
+			() => componentProps.tick,
+			() => invalidate(),
+		)
+
+		return () => null
+	},
+})
+
+function onDocumentVisibilityChange() {
+	isPageVisible.value = document.visibilityState !== 'hidden'
+	if (isPageVisible.value) requestRender()
+}
+
+function observePreviewVisibility() {
+	const element = skinPreviewContainer.value
+	if (!element || typeof IntersectionObserver === 'undefined') return
+
+	previewIntersectionObserver = new IntersectionObserver(
+		([entry]) => {
+			const nextVisible = entry?.isIntersecting ?? true
+			if (nextVisible === isPreviewInViewport.value) return
+
+			isPreviewInViewport.value = nextVisible
+			if (nextVisible) requestRender()
+		},
+		{ rootMargin: '80px' },
+	)
+	previewIntersectionObserver.observe(element)
+}
+
+onMounted(() => {
+	observeSubtitleElement()
+	observePreviewVisibility()
+	document.addEventListener('visibilitychange', onDocumentVisibilityChange)
+	window.addEventListener('blur', onWindowBlur)
+	requestRender()
+})
 
 watch(hasSubtitle, () => nextTick(observeSubtitleElement), { flush: 'post' })
 watch(
@@ -340,11 +462,25 @@ watch(
 	},
 	{ immediate: true },
 )
-watch(scene, syncDamageFlashShaderMaterials, { immediate: true })
+watch(
+	scene,
+	() => {
+		syncDamageFlashShaderMaterials()
+		requestRender()
+	},
+	{ immediate: true },
+)
 watch(damageFlashIntensity, syncDamageFlashShaderMaterials)
+watch(isReady, (ready) => {
+	if (ready) requestRender()
+})
 
 onUnmounted(() => {
 	subtitleResizeObserver?.disconnect()
+	previewIntersectionObserver?.disconnect()
+	document.removeEventListener('visibilitychange', onDocumentVisibilityChange)
+	window.removeEventListener('blur', onWindowBlur)
+	clearInteractionBurst()
 })
 
 const { fontSize: nametagFontSize } = useDynamicFontSize({

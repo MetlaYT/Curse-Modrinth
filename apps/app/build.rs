@@ -449,6 +449,29 @@ fn main() {
                     ),
             )
             .plugin(
+                "integrations",
+                InlinedPlugin::new()
+                    .commands(&[
+                        "ai_has_api_key",
+                        "ai_set_api_key",
+                        "ai_clear_api_key",
+                        "ai_chat",
+                        "curseforge_has_api_key",
+                        "curseforge_set_api_key",
+                        "curseforge_clear_api_key",
+                        "curseforge_search",
+                        "curseforge_get_mod",
+                        "curseforge_get_categories",
+                        "curseforge_get_files",
+                        "curseforge_get_file",
+                        "curseforge_install_file",
+                        "curseforge_prepare_modpack",
+                    ])
+                    .default_permission(
+                        DefaultPermissionRule::AllowAllCommands,
+                    ),
+            )
+            .plugin(
                 "worlds",
                 InlinedPlugin::new()
                     .commands(&[

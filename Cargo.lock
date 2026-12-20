@@ -14061,9 +14061,11 @@ dependencies = [
  "paste",
  "path-util",
  "rand 0.8.5",
+ "reqwest 0.12.24",
  "serde",
  "serde_json",
  "serde_with",
+ "sha1_smol",
  "sha2 0.10.9",
  "tauri",
  "tauri-build",
@@ -14087,6 +14089,7 @@ dependencies = [
  "webview2-com",
  "windows",
  "windows-core 0.61.2",
+ "zip 6.0.0",
 ]
 
 [[package]]

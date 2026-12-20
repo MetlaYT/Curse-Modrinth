@@ -13,6 +13,7 @@ import {
 	ServerStackIcon,
 	SettingsIcon,
 	ShirtIcon,
+	SparklesIcon,
 	SpinnerIcon,
 	ToggleRightIcon,
 	UserIcon,
@@ -78,6 +79,7 @@ import UpdateToPlayModal from '@/components/ui/modal/UpdateToPlayModal.vue'
 import NavButton from '@/components/ui/NavButton.vue'
 import QuickInstanceSwitcher from '@/components/ui/QuickInstanceSwitcher.vue'
 import SharedInstanceInviteHandler from '@/components/ui/shared-instances/shared-instance-invite-handler/index.vue'
+import SourceSwitch from '@/components/ui/SourceSwitch.vue'
 import SplashScreen from '@/components/ui/SplashScreen.vue'
 import SurveyPopup from '@/components/ui/SurveyPopup.vue'
 import { useCheckDisableMouseover } from '@/composables/macCssFix.js'
@@ -86,6 +88,7 @@ import { useAppSettings } from '@/composables/use-app-settings.ts'
 import { useError } from '@/composables/use-error.js'
 import { useInstanceMetadataRefresh } from '@/composables/use-instance-metadata-refresh'
 import { useQuickInstanceLimit } from '@/composables/use-quick-instance-limit.ts'
+import { useSource } from '@/composables/use-source.ts'
 import { isDarkTheme, useTheme } from '@/composables/use-theme.ts'
 import { config } from '@/config'
 import { provideMinecraftAccounts } from '@/features/minecraft-accounts/context'
@@ -187,9 +190,39 @@ import { AppPopupNotificationManager } from './providers/app-popup-notifications
 debugStartup('App setup entered')
 const appSettings = useAppSettings()
 const appTheme = useTheme()
+const { isCurseForge, setSource } = useSource()
 const quickInstances = useQuickInstanceLimit()
 const router = useRouter()
 const route = useRoute()
+
+function isCatalogRoute(path) {
+	return (
+		path.startsWith('/browse') ||
+		path.startsWith('/project') ||
+		path.startsWith('/curseforge')
+	)
+}
+
+watch(
+	() => route.path,
+	(path) => {
+		if (path.startsWith('/curseforge')) {
+			setSource('curseforge')
+		} else if (path.startsWith('/browse') || path.startsWith('/project')) {
+			setSource('modrinth')
+		}
+	},
+	{ immediate: true },
+)
+
+watch(isCurseForge, (curseforge) => {
+	if (!isCatalogRoute(route.path)) return
+
+	const target = curseforge ? '/curseforge/modpack' : '/browse/modpack'
+	if (route.path.startsWith(target)) return
+
+	void router.push(target)
+})
 const { channel: appEventChannel, events: appEvents } = setupAppEventsProvider()
 useInstanceMetadataRefresh(appEvents)
 const breadcrumbManager = createBreadcrumbManager()
@@ -230,6 +263,7 @@ const forceSidebar = computed(
 	() =>
 		route.path.startsWith('/browse') ||
 		route.path.startsWith('/project') ||
+		route.path.startsWith('/curseforge') ||
 		route.path.startsWith('/user'),
 )
 const sidebarVisible = computed(() => sidebarToggled.value || forceSidebar.value)
@@ -565,6 +599,14 @@ const messages = defineMessages({
 	modrinthHosting: {
 		id: 'app.nav.modrinth-hosting',
 		defaultMessage: 'Modrinth Hosting',
+	},
+	curseforge: {
+		id: 'app.nav.curseforge',
+		defaultMessage: 'CurseForge',
+	},
+	aiAssistant: {
+		id: 'app.nav.ai-assistant',
+		defaultMessage: 'AI assistant',
 	},
 	screenshots: {
 		id: 'app.nav.screenshots',
@@ -967,6 +1009,7 @@ const settingsActions = provideSettingsActions({
 	openFeatureFlags: () => appSettingsModal.value?.showFeatureFlags(),
 	openSyncedOptions: () => appSettingsModal.value?.showSyncedOptions(),
 	openInstanceDefaults: (tab) => appSettingsModal.value?.showInstanceDefaults(tab),
+	openIntegrations: (tab) => appSettingsModal.value?.showIntegrations(tab),
 })
 
 watch(incompatibilityWarningModal, (modal) => {
@@ -2010,6 +2053,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 		<div
 			class="app-grid-navbar bg-bg-raised flex flex-col p-[0.5rem] pt-0 gap-[0.25rem] w-[--left-bar-width]"
 		>
+			<SourceSwitch class="mt-2" />
 			<NavButton
 				v-tooltip.right="formatMessage(messages.home)"
 				to="/"
@@ -2022,14 +2066,33 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 				<PlayIcon class="ml-0.5" />
 			</NavButton>
 			<NavButton
-				v-tooltip.right="formatMessage(commonMessages.discoverContentLabel)"
-				to="/browse/modpack"
-				:is-primary="() => route.path.startsWith('/browse') && !route.query.i && !route.query.sid"
+				v-tooltip.right="
+					isCurseForge
+						? formatMessage(messages.curseforge)
+						: formatMessage(commonMessages.discoverContentLabel)
+				"
+				:to="isCurseForge ? '/curseforge/modpack' : '/browse/modpack'"
+				:is-primary="
+					(r) =>
+						isCurseForge
+							? r.path.startsWith('/curseforge') && !r.path.startsWith('/curseforge/project/')
+							: r.path.startsWith('/browse') && !r.query.i && !r.query.sid
+				"
 				:is-subpage="
-					(route) => route.path.startsWith('/project') && !route.query.i && !route.query.sid
+					(r) =>
+						isCurseForge
+							? r.path.startsWith('/curseforge/project/')
+							: r.path.startsWith('/project') && !r.query.i && !r.query.sid
 				"
 			>
 				<CompassIcon />
+			</NavButton>
+			<NavButton
+				v-tooltip.right="formatMessage(messages.aiAssistant)"
+				to="/ai"
+				:is-primary="(r) => r.path.startsWith('/ai')"
+			>
+				<SparklesIcon />
 			</NavButton>
 			<NavButton
 				v-if="appSettings.showSkinSelectorInSidebar"

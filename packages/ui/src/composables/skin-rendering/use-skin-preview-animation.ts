@@ -1,6 +1,6 @@
 import { useRenderLoop } from '@tresjs/core'
 import * as THREE from 'three'
-import { computed, type ComputedRef, type Ref, ref, watch } from 'vue'
+import { computed, type ComputedRef, onUnmounted, type Ref, ref, watch } from 'vue'
 
 import { useDebugLogger } from '../debug-logger'
 import type { SkinPreviewAnimationConfig } from './types'
@@ -31,11 +31,20 @@ const CLICK_IMPULSE_SCALE_Y = 0.025
 const DAMAGE_FLASH_DURATION_SECONDS = 0.2
 const DAMAGE_FLASH_REPEAT_DELAY_SECONDS = 0.5
 const DAMAGE_FLASH_MAX_INTENSITY = 0.7
+const ACTIVE_RENDER_INTERVAL_MS = 1000 / 24
 
 type MaybeReadonlyRef<T> = Ref<T> | ComputedRef<T>
 
+export interface SkinPreviewAnimationOptions {
+	isPaused?: MaybeReadonlyRef<boolean>
+	/** When false, idle animations freeze to save rendering work. Click bursts still render. */
+	isEngaged?: MaybeReadonlyRef<boolean>
+	onRenderFrame?: () => void
+}
+
 export function useSkinPreviewAnimation(
 	animationConfig: MaybeReadonlyRef<SkinPreviewAnimationConfig | undefined>,
+	options?: SkinPreviewAnimationOptions,
 ) {
 	const mixer = ref<THREE.AnimationMixer | null>(null)
 	const actions = ref<Record<string, THREE.AnimationAction>>({})
@@ -382,9 +391,50 @@ export function useSkinPreviewAnimation(
 		{ deep: true },
 	)
 
+	let lastFrameTime = performance.now()
+	let lastRenderedFrameTime = 0
+
+	const isPaused = () => options?.isPaused?.value ?? false
+
+	watch(
+		() => options?.isPaused?.value ?? false,
+		(paused) => {
+			if (paused) return
+			lastFrameTime = performance.now()
+			lastRenderedFrameTime = 0
+			clock.getDelta()
+		},
+	)
+
 	const { onLoop } = useRenderLoop()
-	onLoop(() => {
-		const delta = clock.getDelta()
+	const { off: offRenderLoop } = onLoop(() => {
+		if (isPaused()) {
+			lastFrameTime = performance.now()
+			return
+		}
+
+		const now = performance.now()
+		const hasMixer = mixer.value !== null
+		const impulseActive = clickImpulseEnergy.value > 0
+		const damageFlashActive =
+			damageFlashRemainingSeconds > 0 ||
+			damageFlashCooldownSeconds > 0 ||
+			damageFlashIntensity.value > 0
+		const needsContinuousFrames =
+			impulseActive || damageFlashRemainingSeconds > 0 || damageFlashIntensity.value > 0
+		const isEngaged = options?.isEngaged?.value ?? true
+
+		if (!needsContinuousFrames && (!isEngaged || !hasMixer)) {
+			lastFrameTime = now
+			return
+		}
+
+		const minFrameInterval = needsContinuousFrames ? 0 : ACTIVE_RENDER_INTERVAL_MS
+		if (now - lastRenderedFrameTime < minFrameInterval) return
+
+		const delta = Math.min((now - lastFrameTime) / 1000, 0.1)
+		lastFrameTime = now
+		lastRenderedFrameTime = now
 
 		if (mixer.value) {
 			mixer.value.update(delta)
@@ -392,6 +442,14 @@ export function useSkinPreviewAnimation(
 
 		updateClickImpulse(delta)
 		updateDamageFlash(delta)
+
+		if (mixer.value || impulseActive || damageFlashActive) {
+			options?.onRenderFrame?.()
+		}
+	})
+
+	onUnmounted(() => {
+		offRenderLoop()
 	})
 
 	return {

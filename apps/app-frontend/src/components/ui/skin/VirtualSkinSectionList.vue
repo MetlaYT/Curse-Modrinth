@@ -365,7 +365,7 @@ defineExpose({ getAddSkinButtonElement })
 			:class="[
 				index === 0 ? 'pt-1' : 'pt-6',
 				hasSettledInitialLayout
-					? 'transition-transform duration-300 ease-in-out will-change-transform motion-reduce:transition-none'
+					? 'transition-transform duration-300 ease-in-out motion-reduce:transition-none'
 					: '',
 			]"
 			:style="{ transform: `translateY(${top}px)` }"
@@ -463,7 +463,7 @@ defineExpose({ getAddSkinButtonElement })
 										type="colored"
 										color="brand"
 										:aria-label="formatMessage(messages.editSkinButton)"
-										class="pointer-events-auto"
+										class="skin-grid-action pointer-events-auto"
 										@click.stop="(event: MouseEvent) => emit('edit', skin, event)"
 									>
 										<EditIcon /> {{ formatMessage(commonMessages.editButton) }}
@@ -474,7 +474,7 @@ defineExpose({ getAddSkinButtonElement })
 										type="colored"
 										color="red"
 										:label="formatMessage(messages.deleteSkinButton)"
-										class="!rounded-[100%] pointer-events-auto"
+										class="skin-grid-action !rounded-[100%] pointer-events-auto"
 										@click.stop="emit('delete', skin)"
 									>
 										<TrashIcon />
@@ -505,7 +505,7 @@ defineExpose({ getAddSkinButtonElement })
 										type="colored"
 										color="brand"
 										:aria-label="formatMessage(messages.editSkinButton)"
-										class="pointer-events-auto"
+										class="skin-grid-action pointer-events-auto"
 										@click.stop="(event: MouseEvent) => emit('edit', skin, event)"
 									>
 										<EditIcon /> {{ formatMessage(commonMessages.editButton) }}
@@ -516,7 +516,7 @@ defineExpose({ getAddSkinButtonElement })
 										type="colored"
 										color="red"
 										:label="formatMessage(messages.deleteSkinButton)"
-										class="!rounded-[100%] pointer-events-auto"
+										class="skin-grid-action !rounded-[100%] pointer-events-auto"
 										@click.stop="emit('delete', skin)"
 									>
 										<TrashIcon />
@@ -549,7 +549,7 @@ defineExpose({ getAddSkinButtonElement })
 								type="colored"
 								color="brand"
 								:aria-label="formatMessage(messages.editSkinButton)"
-								class="pointer-events-auto"
+								class="skin-grid-action pointer-events-auto"
 								@click.stop="(event: MouseEvent) => emit('edit', skin, event)"
 							>
 								<EditIcon /> {{ formatMessage(commonMessages.editButton) }}
@@ -574,5 +574,14 @@ defineExpose({ getAddSkinButtonElement })
 :global(.skin-reorder-fallback) {
 	opacity: 0.9;
 	pointer-events: none;
+}
+
+.skin-grid-action {
+	transition: none !important;
+	filter: none !important;
+}
+
+.skin-grid-action:not(:disabled):hover {
+	background-color: color-mix(in srgb, var(--button-color) 84%, #000) !important;
 }
 </style>

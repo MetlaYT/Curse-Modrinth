@@ -34,9 +34,9 @@ const highlighted = computed(() => props.selected ?? props.isEquipped)
 			:class="
 				highlighted
 					? `bg-brand highlighted-outer-glow`
-					: `bg-button-bg brightness-95 group-hover:brightness-100`
+					: `bg-button-bg group-hover:bg-surface-5`
 			"
-			class="relative block p-[3px] rounded-lg border-0 group-active:scale-95 transition-all"
+			class="relative block p-[3px] rounded-lg border-0 group-active:scale-95"
 		>
 			<span
 				class="block magical-cape-transform rounded-[5px]"

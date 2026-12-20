@@ -151,7 +151,7 @@
 	);
 	--brand-gradient-button: rgba(255, 255, 255, 0.5);
 	--brand-gradient-border: rgba(32, 64, 32, 0.15);
-	--brand-gradient-fade-out-color: linear-gradient(to bottom, rgba(213, 235, 224, 0), #d0ece0 70%);
+	--brand-gradient-fade-out-color: linear-gradient(to bottom, rgba(245, 245, 245, 0), #f5f5f5 70%);
 
 	--color-button-bg-selected: var(--color-brand);
 	--color-button-text-selected: var(--color-accent-contrast);
@@ -219,7 +219,7 @@ html {
 
 	--shadow-button: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px 0 rgba(0, 0, 0, 0.15);
 
-	--color-focus-ring: #ea80ff;
+	--color-focus-ring: rgba(0, 175, 92, 0.55);
 }
 
 .light-mode,
@@ -230,13 +230,13 @@ html {
 .dark-mode,
 .dark,
 :root[data-theme='dark'] {
-	--surface-1: #16181c;
-	--surface-1-5: #1a1c20;
-	--surface-2: #1d1f23;
-	--surface-2-5: #222429;
-	--surface-3: #27292e;
-	--surface-4: #34363c;
-	--surface-5: #42444a;
+	--surface-1: #151515;
+	--surface-1-5: #1a1a1a;
+	--surface-2: #202020;
+	--surface-2-5: #252525;
+	--surface-3: #292929;
+	--surface-4: #303030;
+	--surface-5: #383838;
 
 	--color-red-50: #fff0f1;
 	--color-red-100: #ffe2e6;
@@ -316,9 +316,9 @@ html {
 	--color-gray-950: #303136;
 	--color-gray: var(--color-gray-500);
 
-	--color-text-primary: #ffffff;
-	--color-text-default: #b0bac5;
-	--color-text-tertiary: #96a2b0;
+	--color-text-primary: #f5f5f5;
+	--color-text-default: #d4d4d4;
+	--color-text-tertiary: #a7a7a7;
 
 	// ===
 
@@ -368,10 +368,10 @@ html {
 	--shadow-card: rgba(0, 0, 0, 0.25) 0px 2px 4px 0px;
 
 	--brand-gradient-bg: linear-gradient(0deg, rgba(14, 35, 19, 0.2) 0%, rgba(55, 137, 73, 0.1) 100%);
-	--brand-gradient-strong-bg: linear-gradient(270deg, #09110d 10%, #131f17 100%);
+	--brand-gradient-strong-bg: linear-gradient(270deg, #151515 10%, #14201a 100%);
 	--brand-gradient-button: rgba(255, 255, 255, 0.08);
 	--brand-gradient-border: rgba(155, 255, 160, 0.08);
-	--brand-gradient-fade-out-color: linear-gradient(to bottom, rgba(24, 30, 31, 0), #171d1e 80%);
+	--brand-gradient-fade-out-color: linear-gradient(to bottom, rgba(21, 21, 21, 0), #151515 80%);
 
 	--color-button-bg-selected: var(--color-brand-highlight);
 	--color-button-text-selected: var(--color-brand);
@@ -382,7 +382,7 @@ html {
 
 	--splash-tint-top: rgba(66, 131, 92, 0.275);
 	--splash-tint-bottom: rgba(17, 35, 43, 0.5);
-	--splash-overlay: rgba(22, 24, 28, 0.64);
+	--splash-overlay: rgba(21, 21, 21, 0.64);
 	--splash-cube-opacity: 0.8;
 	--splash-cube-blend: normal;
 
@@ -472,4 +472,73 @@ html {
 	--color-gray-highlight: rgba(113, 128, 150, 0.25);
 
 	--brand-gradient-strong-bg: #3a3b38;
+}
+
+html.curseforge-mode {
+	--color-accent-contrast: #151515;
+
+	--color-brand: #ff8a24;
+	--color-brand-highlight: rgba(255, 138, 36, 0.18);
+	--color-brand-shadow: rgba(255, 106, 0, 0.55);
+
+	--brand-gradient-bg: linear-gradient(
+		0deg,
+		rgba(255, 138, 36, 0.16) 0%,
+		rgba(255, 106, 0, 0.1) 100%
+	);
+	--brand-gradient-strong-bg: linear-gradient(
+		270deg,
+		rgba(255, 138, 36, 0.18) 0%,
+		rgba(255, 106, 0, 0.12) 100%
+	);
+	--brand-gradient-border: rgba(255, 106, 0, 0.18);
+
+	--loading-bar-gradient: linear-gradient(to right, #ff8a24 0%, #ff6a00 100%);
+
+	--splash-tint-top: rgba(255, 177, 92, 0.42);
+	--splash-tint-bottom: rgba(255, 138, 36, 0.28);
+	--splash-overlay: rgba(255, 177, 92, 0.24);
+
+	--color-focus-ring: rgba(255, 138, 36, 0.55);
+}
+
+html.curseforge-mode.dark-mode,
+html.curseforge-mode.oled-mode,
+html.curseforge-mode.retro-mode,
+html.curseforge-mode:root[data-theme='dark'] {
+	--color-accent-contrast: #151515;
+
+	--color-brand: #ff8a24;
+	--color-brand-highlight: rgba(255, 138, 36, 0.22);
+	--color-brand-shadow: rgba(255, 106, 0, 0.55);
+
+	--brand-gradient-bg: linear-gradient(0deg, rgba(255, 138, 36, 0.12) 0%, rgba(255, 106, 0, 0.07) 100%);
+	--brand-gradient-strong-bg: linear-gradient(270deg, #151515 10%, #211a13 100%);
+	--brand-gradient-border: rgba(255, 138, 36, 0.14);
+
+	--loading-bar-gradient: linear-gradient(to right, #ff8a24 0%, #ff6a00 100%);
+
+	--splash-tint-top: rgba(255, 138, 36, 0.18);
+	--splash-tint-bottom: rgba(255, 106, 0, 0.12);
+
+	--color-focus-ring: rgba(255, 138, 36, 0.55);
+}
+
+html.curseforge-mode.oled-mode {
+	--brand-gradient-bg: linear-gradient(
+		0deg,
+		rgba(255, 138, 36, 0.1) 0%,
+		rgba(255, 106, 0, 0.06) 100%
+	);
+	--brand-gradient-strong-bg: linear-gradient(
+		270deg,
+		rgba(0, 0, 0, 0.6) 10%,
+		rgba(28, 20, 12, 0.5) 100%
+	);
+}
+
+html.curseforge-mode.retro-mode {
+	--color-brand: #ff8a24;
+	--color-brand-highlight: #4a2a14;
+	--color-accent-contrast: #151515;
 }

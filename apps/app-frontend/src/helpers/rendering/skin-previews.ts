@@ -35,6 +35,13 @@ export function acquireSkinPreview(skin: Skin, capes: Cape[]) {
 							const { renderSkinPreview } = await import('./batch-skin-renderer')
 							const result = await renderSkinPreview(skin, capes)
 							await skinPreviewStorage.store(key, result).catch(() => {})
+							await new Promise<void>((resolve) => {
+								if (typeof requestAnimationFrame === 'function') {
+									requestAnimationFrame(() => resolve())
+								} else {
+									setTimeout(resolve, 0)
+								}
+							})
 							return result
 						})
 						.finally(async () => {

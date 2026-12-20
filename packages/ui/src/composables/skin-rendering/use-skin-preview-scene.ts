@@ -1,4 +1,3 @@
-import { useGLTF } from '@tresjs/cientos'
 import { useTexture } from '@tresjs/core'
 import * as THREE from 'three'
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js'
@@ -17,6 +16,7 @@ import {
 	applyCapeTexture,
 	applyTexture,
 	createTransparentTexture,
+	loadModel as loadCachedSkinModel,
 	loadTexture as loadSkinTexture,
 } from '#ui/utils/webgl/skin-rendering.ts'
 
@@ -206,7 +206,7 @@ export function useSkinPreviewScene({
 
 		try {
 			isModelLoaded.value = false
-			const { scene: loadedScene, animations } = await useGLTF(src)
+			const { scene: loadedScene, animations } = await loadCachedSkinModel(src)
 			const clonedScene = cloneSceneForRenderer(loadedScene)
 			if (isUnmounted || loadVersion !== modelLoadVersion) {
 				disposeSceneMaterials(clonedScene)

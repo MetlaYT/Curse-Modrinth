@@ -326,6 +326,7 @@ fn main() {
         .plugin(api::files::init())
         .plugin(api::ads::init())
         .plugin(api::friends::init())
+        .plugin(api::integrations::init())
         .plugin(api::worlds::init())
         .manage(PendingUpdateData::default())
         .manage(RestartAfterPendingUpdate::default())

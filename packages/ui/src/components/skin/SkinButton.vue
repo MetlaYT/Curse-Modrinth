@@ -52,7 +52,7 @@ watch(
 <template>
 	<div
 		v-tooltip="tooltip ?? undefined"
-		class="skin-button group relative flex items-end justify-center overflow-hidden border border-solid transition-[border-color,box-shadow] duration-200"
+		class="skin-button group relative flex items-end justify-center overflow-hidden border border-solid"
 		:class="[
 			selected ? 'skin-button--selected' : '',
 			active ? 'skin-button--active' : '',
@@ -101,7 +101,6 @@ watch(
 
 		<span
 			v-show="imagesLoaded.forward"
-			:key="`${selected}-${active}`"
 			:class="[
 				'skin-button__image-parent pointer-events-none relative z-0 mb-[1.5px] grid place-items-stretch with-shadow',
 			]"
@@ -117,7 +116,7 @@ watch(
 
 		<span
 			v-if="$slots['overlay-buttons'] && !disabled"
-			class="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex translate-y-2 items-center justify-start gap-1.5 px-3 opacity-0 transition-all duration-200 group-focus-within:translate-y-0 group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100"
+			class="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex items-center justify-start gap-1.5 px-3 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
 		>
 			<slot name="overlay-buttons" />
 		</span>
@@ -131,23 +130,6 @@ watch(
 
 .skeleton {
 	background: linear-gradient(145deg, var(--surface-2), var(--surface-3));
-	animation: skeleton-pulse 2700ms ease-in-out infinite;
-}
-
-@keyframes skeleton-pulse {
-	0%,
-	100% {
-		filter: brightness(0.95);
-	}
-	50% {
-		filter: brightness(1.15);
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.skeleton {
-		animation: none;
-	}
 }
 
 .skin-button {
@@ -156,6 +138,7 @@ watch(
 	border-radius: 20px;
 	background: var(--surface-3);
 	isolation: isolate;
+	contain: layout paint style;
 	box-shadow:
 		0 1px 1px rgba(0, 0, 0, 0.25),
 		0 1px 2px rgba(0, 0, 0, 0.15);
@@ -175,17 +158,6 @@ watch(
 	outline-offset: 2px;
 }
 
-.skin-button:not(.skin-button--disabled):hover,
-.skin-button:not(.skin-button--disabled):focus-within,
-.skin-button--with-actions:hover,
-.skin-button--with-actions:focus-within {
-	border-color: var(--surface-5);
-	background: var(--surface-4);
-	box-shadow:
-		0 1px 2px rgba(0, 0, 0, 0.25),
-		0 1px 4px rgba(0, 0, 0, 0.15);
-}
-
 .skin-button.skin-button--selected,
 .skin-button.skin-button--selected:hover,
 .skin-button.skin-button--selected:focus-within,
@@ -193,7 +165,6 @@ watch(
 .skin-button.skin-button--selected.skin-button--with-actions:focus-within {
 	border-color: color-mix(in srgb, var(--color-text-primary) 40%, transparent);
 	background: var(--surface-3);
-	filter: brightness(1.1);
 }
 
 .skin-button--disabled {
@@ -218,14 +189,7 @@ watch(
 }
 
 .with-shadow img {
-	filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.4));
-}
-
-.skin-button__image-parent img {
-	transition: filter 200ms ease-in-out;
-}
-
-.group:not(.skin-button--disabled):hover .skin-button__image-parent img {
-	filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.2));
+	/* Avoid CSS drop-shadow filters here: they force expensive software rasterization on every repaint. */
+	filter: none;
 }
 </style>

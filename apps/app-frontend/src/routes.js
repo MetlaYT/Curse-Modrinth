@@ -59,6 +59,25 @@ export default new createRouter({
 			},
 		},
 		{
+			path: '/curseforge/project/:id',
+			name: 'CurseForgeProject',
+			component: () => import('@/pages/curseforge/Project.vue'),
+			props: true,
+		},
+		{
+			path: '/curseforge/:projectType?',
+			name: 'CurseForge',
+			component: () => import('@/pages/curseforge/Index.vue'),
+			meta: {
+				saveScroll: true,
+			},
+		},
+		{
+			path: '/ai',
+			name: 'AIAssistant',
+			component: () => import('@/pages/ai/Index.vue'),
+		},
+		{
 			path: '/skins',
 			name: 'Skin selector',
 			component: () => import('@/pages/Skins.vue'),
