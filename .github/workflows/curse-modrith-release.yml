@@ -9,7 +9,7 @@ on:
       version:
         description: 'Release version (without leading v)'
         required: true
-        default: '1.0.0'
+        default: '1.0.1'
 
 permissions:
   contents: write
@@ -123,6 +123,48 @@ jobs:
           name: bundle-windows
           path: assets/windows
 
+      - name: Build Arch Linux package
+        shell: bash
+        run: |
+          set -euo pipefail
+          RAW_VERSION="${{ github.event.inputs.version || github.ref_name }}"
+          VERSION="${RAW_VERSION#v}"
+          DEB=$(find assets/linux -type f -name '*.deb' | head -n 1)
+          if [ -z "$DEB" ]; then
+            echo "Missing .deb artifact for Arch packaging"
+            find assets -type f -print
+            exit 1
+          fi
+          rm -rf archbuild arch-output
+          mkdir -p archbuild/debroot arch-output
+          dpkg-deb -x "$DEB" archbuild/debroot
+          cat > archbuild/PKGBUILD <<EOF
+          pkgname=curse-modrith
+          pkgver=${VERSION}
+          pkgrel=1
+          pkgdesc="Curse Modrith - Modrinth-based launcher with CurseForge support"
+          arch=('x86_64')
+          url="https://github.com/MetlaYT/Curse-Modrith"
+          license=('GPL-3.0-or-later')
+          depends=('gtk3' 'webkit2gtk-4.1' 'libayatana-appindicator' 'librsvg' 'hicolor-icon-theme')
+          options=('!strip')
+          package() {
+            cp -a /work/debroot/. "\$pkgdir/"
+          }
+          EOF
+          docker run --rm -v "$PWD/archbuild:/work" -w /work archlinux:base-devel bash -euc '
+            id builder >/dev/null 2>&1 || useradd -m builder
+            chown -R builder:builder /work
+            su builder -c "cd /work && makepkg -f --nodeps --noconfirm"
+          '
+          ARCH_PKG=$(find archbuild -maxdepth 1 -type f -name "*.pkg.tar.zst" | head -n 1)
+          if [ -z "$ARCH_PKG" ]; then
+            echo "Arch package was not created"
+            ls -la archbuild
+            exit 1
+          fi
+          cp "$ARCH_PKG" arch-output/Curse-Modrith_${VERSION}_x86_64.pkg.tar.zst
+
       - name: Prepare release assets and updates.json
         shell: bash
         run: |
@@ -140,8 +182,9 @@ jobs:
           WINDOWS_EXE=$(find assets/windows -type f -name '*-setup.exe' | head -n 1)
           WINDOWS_ZIP=$(find assets/windows -type f -name '*.nsis.zip' | head -n 1)
           WINDOWS_SIG=$(find assets/windows -type f -name '*.nsis.zip.sig' | head -n 1)
+          ARCH_PKG=$(find arch-output -type f -name '*.pkg.tar.zst' | head -n 1)
 
-          for file in "$APPIMAGE" "$APPIMAGE_TAR" "$APPIMAGE_SIG" "$DEB" "$WINDOWS_EXE" "$WINDOWS_ZIP" "$WINDOWS_SIG"; do
+          for file in "$APPIMAGE" "$APPIMAGE_TAR" "$APPIMAGE_SIG" "$DEB" "$WINDOWS_EXE" "$WINDOWS_ZIP" "$WINDOWS_SIG" "$ARCH_PKG"; do
             if [ -z "$file" ] || [ ! -f "$file" ]; then
               echo "Missing expected build artifact"
               find assets -type f -print
@@ -153,6 +196,7 @@ jobs:
           LINUX_TAR_ASSET="Curse-Modrith_${VERSION}_amd64.AppImage.tar.gz"
           LINUX_SIG_ASSET="Curse-Modrith_${VERSION}_amd64.AppImage.tar.gz.sig"
           LINUX_DEB_ASSET="Curse-Modrith_${VERSION}_amd64.deb"
+          LINUX_ARCH_ASSET="Curse-Modrith_${VERSION}_x86_64.pkg.tar.zst"
           WINDOWS_EXE_ASSET="Curse-Modrith_${VERSION}_x64-setup.exe"
           WINDOWS_ZIP_ASSET="Curse-Modrith_${VERSION}_x64-setup.nsis.zip"
           WINDOWS_SIG_ASSET="Curse-Modrith_${VERSION}_x64-setup.nsis.zip.sig"
@@ -161,6 +205,7 @@ jobs:
           cp "$APPIMAGE_TAR" "upload/$LINUX_TAR_ASSET"
           cp "$APPIMAGE_SIG" "upload/$LINUX_SIG_ASSET"
           cp "$DEB" "upload/$LINUX_DEB_ASSET"
+          cp "$ARCH_PKG" "upload/$LINUX_ARCH_ASSET"
           cp "$WINDOWS_EXE" "upload/$WINDOWS_EXE_ASSET"
           cp "$WINDOWS_ZIP" "upload/$WINDOWS_ZIP_ASSET"
           cp "$WINDOWS_SIG" "upload/$WINDOWS_SIG_ASSET"
@@ -169,7 +214,7 @@ jobs:
           export BASE_URL VERSION
           export LINUX_SIG="$(cat "$APPIMAGE_SIG")"
           export WINDOWS_SIG="$(cat "$WINDOWS_SIG")"
-          export LINUX_ASSET LINUX_TAR_ASSET LINUX_DEB_ASSET WINDOWS_EXE_ASSET WINDOWS_ZIP_ASSET
+          export LINUX_ASSET LINUX_TAR_ASSET LINUX_DEB_ASSET LINUX_ARCH_ASSET WINDOWS_EXE_ASSET WINDOWS_ZIP_ASSET
 
           python3 - <<'PY'
           import datetime
@@ -188,6 +233,7 @@ jobs:
                       'url': f"{base}/{os.environ['LINUX_TAR_ASSET']}",
                       'install_urls': [
                           f"{base}/{os.environ['LINUX_ASSET']}",
+                          f"{base}/{os.environ['LINUX_ARCH_ASSET']}",
                           f"{base}/{os.environ['LINUX_DEB_ASSET']}",
                       ],
                   },
