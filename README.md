@@ -1,10 +1,10 @@
 <div align="center">
-  <img src="icon-assets/Curse%20modrith%20icon.png" alt="Curse modrinth" width="160">
+  <img src="icon-assets/Curse%20modrinth%20icon.png" alt="Curse modrinth" width="160">
   <h1>Curse modrinth</h1>
   <p><strong>Лаунчер Minecraft на основе Modrinth App с поддержкой CurseForge</strong></p>
 
-[![Последний релиз](https://img.shields.io/github/v/release/MetlaYT/Curse-Modrith?style=for-the-badge&label=release&color=ff6b35)](https://github.com/MetlaYT/Curse-Modrith/releases/latest)
-[![Последний коммит](https://img.shields.io/github/last-commit/MetlaYT/Curse-Modrith/main?style=for-the-badge&label=last%20commit&color=22c55e)](https://github.com/MetlaYT/Curse-Modrith/commits/main)
+[![Последний релиз](https://img.shields.io/github/v/release/MetlaYT/Curse-Modrinth?style=for-the-badge&label=release&color=ff6b35)](https://github.com/MetlaYT/Curse-Modrinth/releases/latest)
+[![Последний коммит](https://img.shields.io/github/last-commit/MetlaYT/Curse-Modrinth/main?style=for-the-badge&label=last%20commit&color=22c55e)](https://github.com/MetlaYT/Curse-Modrinth/commits/main)
 [![Лицензия](https://img.shields.io/badge/license-GPL--3.0--only-ff6b35?style=for-the-badge)](COPYING.md)
 
 </div>
@@ -24,19 +24,19 @@
 | **Каталог CurseForge** | Поиск, фильтры и установка модов, модпаков и других проектов работают сразу, без ручной настройки: API-ключ уже встроен. При желании свой ключ можно указать в настройках. |
 | **Две цветовые темы** | Зелёная тема в режиме Modrinth и оранжевая в режиме CurseForge. Переключение — в сайдбаре, логотип подстраивается под активный источник. |
 | **Аккаунты Microsoft и Ely.by** | Стандартный OAuth-вход Microsoft и вход в Ely.by по логину и паролю. Можно хранить несколько аккаунтов; скины Ely.by отображаются для лицензионных игроков. |
-| **AI-ассистент и скины** | Встроенный AI-ассистент и оптимизированный раздел скинов. |
+| **Раздел скинов** | Оптимизированный раздел скинов. |
 | **Без рекламы и Modrinth+** | Рекламные блоки и предложения Modrinth+ удалены. |
 | **Автообновления** | Лаунчер проверяет обновления на GitHub Releases этого репозитория, а не на официальном сервере Modrinth. |
 
 ## Установка
 
-Скачайте подходящий файл со страницы [GitHub Releases](https://github.com/MetlaYT/Curse-Modrith/releases):
+Скачайте подходящий файл со страницы [GitHub Releases](https://github.com/MetlaYT/Curse-Modrinth/releases):
 
 | Платформа | Файлы |
 | --- | --- |
-| **Windows x64** | `Curse-Modrith_<версия>_x64-setup.exe` — установщик (NSIS) |
-| **Linux x86_64** | `Curse-Modrith_<версия>_amd64.AppImage`, `Curse-Modrith_<версия>_amd64.deb` |
-| **Arch Linux** | `Curse-Modrith_<версия>_x86_64.pkg.tar.zst` |
+| **Windows x64** | `Curse-Modrinth_<версия>_x64-setup.exe` — установщик (NSIS) |
+| **Linux x86_64** | `Curse-Modrinth_<версия>_amd64.AppImage`, `Curse-Modrinth_<версия>_amd64.deb` |
+| **Arch Linux** | `Curse-Modrinth_<версия>_x86_64.pkg.tar.zst` |
 
 Файлы `*.AppImage.tar.gz`, `*.nsis.zip`, их подписи `.sig` и манифест `updates.json` используются механизмом автообновления лаунчера.
 
@@ -52,7 +52,7 @@
 
 ## Сборка и релизы
 
-Релизы собираются в GitHub Actions workflow [`curse-modrith-release.yml`](.github/workflows/curse-modrith-release.yml) при пуше тега вида `v*` или через ручной запуск `workflow_dispatch` с указанием версии:
+Релизы собираются в GitHub Actions workflow [`curse-modrinth-release.yml`](.github/workflows/curse-modrinth-release.yml) при пуше тега вида `v*` или через ручной запуск `workflow_dispatch` с указанием версии:
 
 ```bash
 git tag v1.0.1
@@ -99,4 +99,4 @@ pnpm app:dev
 
 Проект не является официальным продуктом Modrinth или CurseForge.
 
-Сообщения об ошибках и предложения можно оставить в [GitHub Issues](https://github.com/MetlaYT/Curse-Modrith/issues).
+Сообщения об ошибках и предложения можно оставить в [GitHub Issues](https://github.com/MetlaYT/Curse-Modrinth/issues).
