@@ -1,0 +1,198 @@
+name: Curse Modrith release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: curse-modrith-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-22.04
+            bundles: appimage,deb
+          - platform: windows
+            os: windows-latest
+            bundles: nsis
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Set application version and environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          export APP_VERSION="$VERSION"
+          node - <<'NODE'
+          const fs = require('fs')
+          const version = process.env.APP_VERSION
+          const pkgPath = 'apps/app-frontend/package.json'
+          const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
+          pkg.version = version
+          fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, '\t') + '\n')
+          for (const file of ['apps/app/Cargo.toml', 'packages/app-lib/Cargo.toml']) {
+            const text = fs.readFileSync(file, 'utf8')
+            fs.writeFileSync(file, text.replace(/^version = ".*"/m, `version = "${version}"`))
+          }
+          NODE
+          cp packages/app-lib/.env.prod packages/app-lib/.env
+
+      - name: Build installers and updater artifacts
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          pnpm --filter=@modrinth/app run tauri build --config tauri-release.conf.json --bundles "${{ matrix.bundles }}"
+
+      - name: Upload bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.platform }}
+          if-no-files-found: error
+          path: |
+            target/release/bundle/appimage/*
+            target/release/bundle/deb/*
+            target/release/bundle/nsis/*
+
+  release:
+    name: Publish GitHub release and updater manifest
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Linux bundles
+        uses: actions/download-artifact@v4
+        with:
+          name: bundle-linux
+          path: assets/linux
+
+      - name: Download Windows bundles
+        uses: actions/download-artifact@v4
+        with:
+          name: bundle-windows
+          path: assets/windows
+
+      - name: Prepare release assets and updates.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          TAG="${GITHUB_REF_NAME}"
+          mkdir -p upload
+
+          APPIMAGE=$(find assets/linux -type f -name '*.AppImage' ! -name '*.tar.gz' | head -n 1)
+          APPIMAGE_TAR=$(find assets/linux -type f -name '*.AppImage.tar.gz' | head -n 1)
+          APPIMAGE_SIG=$(find assets/linux -type f -name '*.AppImage.tar.gz.sig' | head -n 1)
+          DEB=$(find assets/linux -type f -name '*.deb' | head -n 1)
+          WINDOWS_EXE=$(find assets/windows -type f -name '*-setup.exe' | head -n 1)
+          WINDOWS_ZIP=$(find assets/windows -type f -name '*.nsis.zip' | head -n 1)
+          WINDOWS_SIG=$(find assets/windows -type f -name '*.nsis.zip.sig' | head -n 1)
+
+          for file in "$APPIMAGE" "$APPIMAGE_TAR" "$APPIMAGE_SIG" "$DEB" "$WINDOWS_EXE" "$WINDOWS_ZIP" "$WINDOWS_SIG"; do
+            if [ -z "$file" ] || [ ! -f "$file" ]; then
+              echo "Missing expected build artifact"
+              find assets -type f -print
+              exit 1
+            fi
+          done
+
+          LINUX_ASSET="Curse-Modrith_${VERSION}_amd64.AppImage"
+          LINUX_TAR_ASSET="Curse-Modrith_${VERSION}_amd64.AppImage.tar.gz"
+          LINUX_SIG_ASSET="Curse-Modrith_${VERSION}_amd64.AppImage.tar.gz.sig"
+          LINUX_DEB_ASSET="Curse-Modrith_${VERSION}_amd64.deb"
+          WINDOWS_EXE_ASSET="Curse-Modrith_${VERSION}_x64-setup.exe"
+          WINDOWS_ZIP_ASSET="Curse-Modrith_${VERSION}_x64-setup.nsis.zip"
+          WINDOWS_SIG_ASSET="Curse-Modrith_${VERSION}_x64-setup.nsis.zip.sig"
+
+          cp "$APPIMAGE" "upload/$LINUX_ASSET"
+          cp "$APPIMAGE_TAR" "upload/$LINUX_TAR_ASSET"
+          cp "$APPIMAGE_SIG" "upload/$LINUX_SIG_ASSET"
+          cp "$DEB" "upload/$LINUX_DEB_ASSET"
+          cp "$WINDOWS_EXE" "upload/$WINDOWS_EXE_ASSET"
+          cp "$WINDOWS_ZIP" "upload/$WINDOWS_ZIP_ASSET"
+          cp "$WINDOWS_SIG" "upload/$WINDOWS_SIG_ASSET"
+
+          BASE_URL="https://github.com/MetlaYT/Curse-Modrith/releases/download/${TAG}"
+          export BASE_URL VERSION
+          export LINUX_SIG="$(cat "$APPIMAGE_SIG")"
+          export WINDOWS_SIG="$(cat "$WINDOWS_SIG")"
+          export LINUX_ASSET LINUX_TAR_ASSET LINUX_DEB_ASSET WINDOWS_EXE_ASSET WINDOWS_ZIP_ASSET
+
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+
+          version = os.environ['VERSION']
+          base = os.environ['BASE_URL']
+          manifest = {
+              'version': version,
+              'notes': f'Curse Modrith {version}',
+              'pub_date': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+              'platforms': {
+                  'linux-x86_64': {
+                      'signature': os.environ['LINUX_SIG'],
+                      'url': f"{base}/{os.environ['LINUX_TAR_ASSET']}",
+                      'install_urls': [
+                          f"{base}/{os.environ['LINUX_ASSET']}",
+                          f"{base}/{os.environ['LINUX_DEB_ASSET']}",
+                      ],
+                  },
+                  'windows-x86_64': {
+                      'signature': os.environ['WINDOWS_SIG'],
+                      'url': f"{base}/{os.environ['WINDOWS_ZIP_ASSET']}",
+                      'install_urls': [f"{base}/{os.environ['WINDOWS_EXE_ASSET']}"],
+                  },
+              },
+          }
+          with open('upload/updates.json', 'w', encoding='utf-8') as f:
+              json.dump(manifest, f, indent=2)
+              f.write('\n')
+          print(json.dumps(manifest, indent=2))
+          PY
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "Curse Modrith ${GITHUB_REF_NAME#v}" \
+            --notes "Curse Modrith ${GITHUB_REF_NAME#v} — форк Modrinth App с поддержкой CurseForge." \
+            upload/*

@@ -1,3 +1,29 @@
+# Curse Modrith
+
+> **Curse Modrith** — это форк [Modrinth App](https://github.com/modrinth/code) с поддержкой каталога **CurseForge**, оранжевой темой для CurseForge, AI-ассистентом, оптимизированным разделом скинов и автообновлением из этого репозитория.
+
+- **Основная ветка:** `main`
+- **Ветки для платформ:** `windows` и `linux`
+- **Обновления лаунчера:** [GitHub Releases](https://github.com/MetlaYT/Curse-Modrith/releases) этого репозитория, а не официальный сервер Modrinth
+- **CurseForge:** каталог, поиск, фильтры и установка работают без API-ключа через публичное зеркало; свой ключ можно указать в настройках
+- **Вход в Minecraft:** стандартный OAuth-вход Microsoft из оригинального Modrinth App
+- **Основа:** исходный код Modrinth Monorepo; условия лицензий и брендинга см. в [COPYING.md](COPYING.md)
+
+Проект не является официальным продуктом Modrinth или CurseForge.
+
+## Как выходят обновления
+
+Релиз собирается автоматически при пуше тега вида `v1.0.0`:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+После сборки Windows- и Linux-версий в GitHub Releases публикуются установщики и файл `updates.json`, который лаунчер использует для автообновления.
+
+---
+
 <picture>
 	<source media="(prefers-color-scheme: light)" srcset=".github/assets/monorepo_cover_light.png">
 	<img alt="Modrinth Monorepo Cover" src=".github/assets/monorepo_cover.png">

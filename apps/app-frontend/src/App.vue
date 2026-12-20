@@ -1814,7 +1814,7 @@ async function checkUpdates() {
 async function checkLinuxUpdates() {
 	try {
 		const [response, currentVersion] = await Promise.all([
-			fetch('https://launcher-files.modrinth.com/updates.json'),
+			fetch('https://github.com/MetlaYT/Curse-Modrith/releases/latest/download/updates.json'),
 			getVersion(),
 		])
 		const updates = await response.json()
@@ -1903,7 +1903,7 @@ async function installUpdate() {
 setAppUpdateActions({
 	download: downloadAvailableUpdate,
 	install: installUpdate,
-	changelog: () => openUrl('https://modrinth.com/news/changelog?filter=app'),
+	changelog: () => openUrl('https://github.com/MetlaYT/Curse-Modrith/releases'),
 })
 
 async function openModrinthProjectLinkInApp(parsed) {
