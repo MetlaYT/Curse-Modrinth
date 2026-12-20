@@ -173,7 +173,11 @@ pub async fn get(
     .fetch_optional(pool)
     .await?;
 
-    row.map(row_to_record).transpose()
+    restore_requests(row.into_iter().collect(), pool)
+        .await?
+        .pop()
+        .map(row_to_record)
+        .transpose()
 }
 
 pub async fn list(
@@ -227,7 +231,50 @@ async fn list_rows(pool: &SqlitePool) -> crate::Result<Vec<InstallJobRow>> {
     .fetch_all(pool)
     .await?;
 
-    Ok(rows)
+    restore_requests(rows, pool).await
+}
+
+/// Puts back the requests that the `install-job-requests` migration moved out of
+/// the job state and into their own table.
+///
+/// The migration discards the requests of succeeded and canceled jobs, so those
+/// jobs can no longer be loaded and are left out. They never need recovery.
+async fn restore_requests(
+    rows: Vec<InstallJobRow>,
+    pool: &SqlitePool,
+) -> crate::Result<Vec<InstallJobRow>> {
+    let mut restored = Vec::with_capacity(rows.len());
+    for mut row in rows {
+        let Ok(serde_json::Value::Object(mut state)) =
+            serde_json::from_str(&row.state)
+        else {
+            restored.push(row);
+            continue;
+        };
+        if state.contains_key("request") {
+            restored.push(row);
+            continue;
+        }
+
+        let request = sqlx::query_scalar::<_, String>(
+            "SELECT json(request) FROM install_job_requests WHERE job_id = ?",
+        )
+        .bind(&row.id)
+        .fetch_optional(pool)
+        .await?;
+        if let Some(request) = request {
+            state
+                .insert("request".to_string(), serde_json::from_str(&request)?);
+            row.state = serde_json::to_string(&state)?;
+        } else if matches!(
+            InstallJobStatus::from_stored_str(&row.status),
+            InstallJobStatus::Succeeded | InstallJobStatus::Canceled
+        ) {
+            continue;
+        }
+        restored.push(row);
+    }
+    Ok(restored)
 }
 
 pub(crate) async fn ensure_no_pending_recovery(
@@ -272,7 +319,7 @@ pub async fn list_interrupted_candidates(
     .fetch_all(pool)
     .await?;
 
-    Ok(deserialize_rows(rows))
+    Ok(deserialize_rows(restore_requests(rows, pool).await?))
 }
 
 pub async fn list_active_for_instance(
@@ -601,4 +648,90 @@ fn timestamp(value: i64) -> DateTime<Utc> {
 
 fn optional_timestamp(value: i64) -> Option<DateTime<Utc>> {
     Utc.timestamp_opt(value, 0).single()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::pack::import::ImportLauncherType;
+    use crate::install::model::InstallRequest;
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    async fn insert_job(status: InstallJobStatus, pool: &SqlitePool) -> Uuid {
+        let id = Uuid::new_v4();
+        let state = InstallJobState::new(InstallRequest::ImportInstance {
+            launcher_type: ImportLauncherType::PrismLauncher,
+            base_path: "launcher".into(),
+            instance_folder: "instance".to_string(),
+        });
+        insert(id, &state, status, pool).await.unwrap();
+        id
+    }
+
+    async fn strip_request(id: Uuid, keep_request: bool, pool: &SqlitePool) {
+        if keep_request {
+            sqlx::query(
+                "INSERT INTO install_job_requests (job_id, request)
+                SELECT id, json_extract(state, '$.request')
+                FROM install_jobs WHERE id = ?",
+            )
+            .bind(id.to_string())
+            .execute(pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "UPDATE install_jobs
+            SET state = json_remove(state, '$.request') WHERE id = ?",
+        )
+        .bind(id.to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn loads_jobs_whose_request_was_moved_by_migration() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::migrate!().run(&pool).await.unwrap();
+
+        let current = insert_job(InstallJobStatus::Succeeded, &pool).await;
+        let interrupted =
+            insert_job(InstallJobStatus::Interrupted, &pool).await;
+        let running = insert_job(InstallJobStatus::Running, &pool).await;
+        let succeeded = insert_job(InstallJobStatus::Succeeded, &pool).await;
+        let canceled = insert_job(InstallJobStatus::Canceled, &pool).await;
+        strip_request(interrupted, true, &pool).await;
+        strip_request(running, true, &pool).await;
+        strip_request(succeeded, false, &pool).await;
+        strip_request(canceled, false, &pool).await;
+
+        let jobs = list_all(&pool).await.unwrap();
+        let ids = jobs.iter().map(|job| job.id).collect::<Vec<_>>();
+        assert_eq!(ids.len(), 3);
+        for id in [current, interrupted, running] {
+            assert!(ids.contains(&id));
+        }
+        assert!(jobs.iter().all(|job| matches!(
+            job.state.request,
+            InstallRequest::ImportInstance { .. }
+        )));
+
+        ensure_no_pending_recovery("instance", None, &pool)
+            .await
+            .unwrap();
+        assert!(get(succeeded, &pool).await.unwrap().is_none());
+        assert!(get(interrupted, &pool).await.unwrap().is_some());
+        let active = list_interrupted_candidates(&pool).await.unwrap();
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].id, running);
+
+        let lost = insert_job(InstallJobStatus::Failed, &pool).await;
+        strip_request(lost, false, &pool).await;
+        assert!(list_all(&pool).await.is_err());
+    }
 }
