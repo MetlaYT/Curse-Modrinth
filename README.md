@@ -1,6 +1,6 @@
 <div align="center">
-  <img src="icon-assets/Curse%20modrith%20icon.png" alt="Curse Modrith" width="160">
-  <h1>Curse Modrith</h1>
+  <img src="icon-assets/Curse%20modrith%20icon.png" alt="Curse modrinth" width="160">
+  <h1>Curse modrinth</h1>
   <p><strong>Лаунчер Minecraft на основе Modrinth App с поддержкой CurseForge</strong></p>
 
 [![Последний релиз](https://img.shields.io/github/v/release/MetlaYT/Curse-Modrith?style=for-the-badge&label=release&color=ff6b35)](https://github.com/MetlaYT/Curse-Modrith/releases/latest)
@@ -10,12 +10,12 @@
 </div>
 
 <p align="center">
-  <img src="icon-assets/preview-color-dark.png" alt="Curse Modrith" width="760">
+  <img src="icon-assets/preview-color-dark.png" alt="Curse modrinth" width="760">
 </p>
 
 ## О проекте
 
-**Curse Modrith** — это форк [Modrinth App](https://github.com/modrinth/code) для Minecraft, в котором объединены каталоги **Modrinth** и **CurseForge**. Лаунчер работает на Linux и Windows, поддерживает аккаунты Microsoft и Ely.by и обновляется напрямую из GitHub Releases этого репозитория.
+**Curse modrinth** — это форк [Modrinth App](https://github.com/modrinth/code) для Minecraft, в котором объединены каталоги **Modrinth** и **CurseForge**. Лаунчер работает на Linux и Windows, поддерживает аккаунты Microsoft и Ely.by и обновляется напрямую из GitHub Releases этого репозитория.
 
 ## Возможности
 
