@@ -34,6 +34,9 @@ pub struct Settings {
     pub show_skin_selector_in_sidebar: bool,
     #[serde(default = "default_true")]
     pub show_ely_by_skins: bool,
+    /// Shows Ely.by skins in the game for Microsoft accounts through CustomSkinLoader.
+    #[serde(default)]
+    pub ely_by_skins_in_game: bool,
 
     #[serde(default = "default_true")]
     pub show_jump_in: bool,
@@ -140,6 +143,7 @@ impl Settings {
 				friends_offline_collapsed,
 				friends_pending_collapsed,
                 show_ely_by_skins,
+                ely_by_skins_in_game,
                 version
             FROM settings
             "
@@ -225,6 +229,7 @@ impl Settings {
             show_skin_selector_in_sidebar: res.show_skin_selector_in_sidebar
                 == 1,
             show_ely_by_skins: res.show_ely_by_skins == 1,
+            ely_by_skins_in_game: res.ely_by_skins_in_game == 1,
             version: res.version as usize,
         })
     }
@@ -308,7 +313,8 @@ impl Settings {
 				friends_online_collapsed = $51,
 				friends_offline_collapsed = $52,
 				friends_pending_collapsed = $53,
-				show_ely_by_skins = $54
+				show_ely_by_skins = $54,
+				ely_by_skins_in_game = $55
             ",
             max_concurrent_writes,
             max_concurrent_downloads,
@@ -364,6 +370,7 @@ impl Settings {
             self.friends_offline_collapsed,
             self.friends_pending_collapsed,
             self.show_ely_by_skins,
+            self.ely_by_skins_in_game,
         )
         .execute(exec)
         .await?;

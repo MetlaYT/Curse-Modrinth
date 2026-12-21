@@ -4,6 +4,7 @@ import { Button, injectNotificationManager, TeleportOverflowMenu } from '@modrin
 import { open } from '@tauri-apps/plugin-dialog'
 import { useRouter } from 'vue-router'
 
+import { useSource } from '@/composables/use-source'
 import { add_project_from_path } from '@/helpers/instance'
 
 const { handleError } = injectNotificationManager()
@@ -16,6 +17,7 @@ const props = defineProps({
 })
 
 const router = useRouter()
+const { catalogPath } = useSource()
 
 const handleAddContentFromFile = async () => {
 	const newProject = await open({ multiple: true })
@@ -28,7 +30,7 @@ const handleAddContentFromFile = async () => {
 
 const handleSearchContent = async () => {
 	await router.push({
-		path: `/browse/${props.instance.loader === 'vanilla' ? 'resourcepack' : 'mod'}`,
+		path: catalogPath(props.instance.loader === 'vanilla' ? 'resourcepack' : 'mod'),
 		query: { i: props.instance.id },
 	})
 }

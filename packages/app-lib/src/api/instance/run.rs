@@ -1,19 +1,12 @@
-use super::content::get_projects;
 use crate::ErrorKind;
 use crate::server_address::ServerAddress;
 use crate::state::{
-    Credentials, InstanceLink, MinecraftAccountProvider, ProcessMetadata,
-    Settings, State, game_options_sync_is_enabled,
-    load_game_option_preferences,
+    Credentials, ProcessMetadata, Settings, State,
+    game_options_sync_is_enabled, load_game_option_preferences,
 };
-use crate::util::fetch;
 use crate::util::io::IOError;
 use anyhow::{Context, bail};
-use serde_json::json;
-use std::collections::HashMap;
-use std::time::Duration;
 use tokio::process::Command;
-use tracing::{info, warn};
 
 #[derive(Debug, Clone)]
 pub enum QuickPlayType {
@@ -238,61 +231,6 @@ async fn run_credentials(
         mc_set_options.push(("fullscreen".to_string(), "true".to_string()));
     }
 
-    if let Some(project_id) = server_play_project_id(&context.link)
-        && !project_id.trim().is_empty()
-    {
-        let server_id = uuid::Uuid::new_v4().to_string();
-        let session_join_url =
-            if credentials.provider == MinecraftAccountProvider::ElyBy {
-                "https://authserver.ely.by/session/join"
-            } else {
-                "https://sessionserver.mojang.com/session/minecraft/join"
-            };
-        let join_result = fetch::INSECURE_REQWEST_CLIENT
-			.post(session_join_url)
-			.json(&json!({
-				"accessToken": &credentials.access_token,
-				"selectedProfile": credentials.offline_profile.id.simple().to_string(),
-				"serverId": &server_id,
-			}))
-			.timeout(Duration::from_secs(5))
-			.send()
-			.await;
-
-        match join_result {
-            Ok(resp) if resp.status().is_success() => {
-                let result = fetch::post_json(
-                    concat!(
-                        env!("MODRINTH_API_BASE_URL"),
-                        "analytics/minecraft-server-play"
-                    ),
-                    json!({
-                        "project_id": project_id,
-                        "username": &credentials.offline_profile.name,
-                        "server_id": &server_id,
-                    }),
-                    &state.api_semaphore,
-                    &state.pool,
-                )
-                .await;
-
-                match result {
-                    Ok(()) => {
-                        info!(
-                            "Tracked server play for '{project_id}' in analytics"
-                        )
-                    }
-                    Err(err) => warn!("Failed to report server play: {err:?}"),
-                }
-            }
-            Ok(resp) => warn!(
-                "Failed to join Mojang session server: HTTP {}",
-                resp.status()
-            ),
-            Err(err) => warn!("Failed to join Mojang session server: {err:?}"),
-        }
-    }
-
     crate::minecraft_skins::flush_pending_skin_change().await?;
     crate::launcher::launch_minecraft(
         &java_args,
@@ -310,21 +248,6 @@ async fn run_credentials(
     .await
 }
 
-fn server_play_project_id(link: &InstanceLink) -> Option<&String> {
-    match link {
-        InstanceLink::ServerProject { project_id }
-        | InstanceLink::ServerProjectModpack {
-            server_project_id: project_id,
-            ..
-        } => Some(project_id),
-        InstanceLink::Unmanaged
-        | InstanceLink::ModrinthModpack { .. }
-        | InstanceLink::ModrinthHosting { .. }
-        | InstanceLink::ImportedModpack { .. }
-        | InstanceLink::SharedInstance { .. } => None,
-    }
-}
-
 pub async fn kill(instance_id: &str) -> crate::Result<()> {
     let state = State::get().await?;
     let processes =
@@ -337,6 +260,8 @@ pub async fn kill(instance_id: &str) -> crate::Result<()> {
     Ok(())
 }
 
+/// Adds the playtime of the last session to the instance's saved total. It is
+/// only kept on this computer.
 #[tracing::instrument]
 pub async fn try_update_playtime_by_instance_id(
     instance_id: &str,
@@ -351,58 +276,10 @@ pub async fn try_update_playtime_by_instance_id(
         .context(format!(
             "tried to update playtime for nonexistent instance {instance_id}"
         ))?;
-    let updated_recent_playtime = context.instance.recent_time_played;
-    let res = if updated_recent_playtime > 0 {
-        let modrinth_pack_version_id = match &context.link {
-            InstanceLink::ModrinthModpack { version_id, .. }
-            | InstanceLink::ServerProjectModpack {
-                content_version_id: version_id,
-                ..
-            }
-            | InstanceLink::ImportedModpack {
-                version_id: Some(version_id),
-                ..
-            } => Some(version_id.clone()),
-            InstanceLink::Unmanaged
-            | InstanceLink::ServerProject { .. }
-            | InstanceLink::ModrinthHosting { .. }
-            | InstanceLink::ImportedModpack { .. }
-            | InstanceLink::SharedInstance { .. } => None,
-        };
-        let playtime_update_json = json!({
-            "seconds": updated_recent_playtime,
-            "loader": context.applied_content_set.loader.as_str(),
-            "game_version": &context.applied_content_set.game_version,
-            "parent": modrinth_pack_version_id,
-        });
-        let mut hashmap: HashMap<String, serde_json::Value> = HashMap::new();
-
-        for (_, project) in get_projects(instance_id, None).await? {
-            if let Some(metadata) = project.metadata {
-                hashmap
-                    .insert(metadata.version_id, playtime_update_json.clone());
-            }
-        }
-
-        fetch::post_json(
-            concat!(env!("MODRINTH_API_BASE_URL"), "analytics/playtime"),
-            serde_json::to_value(hashmap)?,
-            &state.api_semaphore,
-            &state.pool,
-        )
-        .await
-    } else {
-        Ok(())
-    };
-
-    if res.is_ok() {
-        crate::state::instances::commands::mark_instance_playtime_submitted(
-            &context.instance.id,
-            updated_recent_playtime,
-            &state.pool,
-        )
-        .await?;
-    }
-
-    res
+    crate::state::instances::commands::mark_instance_playtime_submitted(
+        &context.instance.id,
+        context.instance.recent_time_played,
+        &state.pool,
+    )
+    .await
 }

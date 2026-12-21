@@ -2,6 +2,7 @@
 import {
 	CheckIcon,
 	EditIcon,
+	ExternalIcon,
 	EyeIcon,
 	InfoIcon,
 	RotateCounterClockwiseIcon,
@@ -24,6 +25,7 @@ import {
 import { arrayBufferToBase64 } from '@modrinth/utils'
 import { useQuery } from '@tanstack/vue-query'
 import { type DragDropEvent, getCurrentWebview } from '@tauri-apps/api/webview'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { computedAsync } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 
@@ -102,7 +104,11 @@ const messages = defineMessages({
 	elyByAccountNotice: {
 		id: 'app.skins.elyby-account.notice',
 		defaultMessage:
-			'Вы вошли через Ely.by. Скины Ely.by доступны только для просмотра — менять и применять скины можно в аккаунте Microsoft или на сайте ely.by.',
+			'Вы вошли через Ely.by. Скин этого аккаунта меняется на сайте ely.by — когда вернётесь в лаунчер, новый скин подтянется сам.',
+	},
+	elyByChangeSkinButton: {
+		id: 'app.skins.elyby-account.change-skin',
+		defaultMessage: 'Сменить скин на ely.by',
 	},
 	elyByPreviewOnlyTooltip: {
 		id: 'app.skins.elyby-preview-only.tooltip',
@@ -1060,6 +1066,7 @@ watch(isSkinManagementReadOnly, (readOnly) => {
 onMounted(() => {
 	window.addEventListener('offline', onOffline)
 	window.addEventListener('online', onOnline)
+	window.addEventListener('focus', onWindowFocus)
 	userCheckInterval = window.setInterval(checkUserChanges, 1000)
 	void setupAddSkinDragDropListener()
 })
@@ -1068,6 +1075,7 @@ onUnmounted(() => {
 	isUnmounted = true
 	window.removeEventListener('offline', onOffline)
 	window.removeEventListener('online', onOnline)
+	window.removeEventListener('focus', onWindowFocus)
 
 	if (userCheckInterval !== null) {
 		window.clearInterval(userCheckInterval)
@@ -1086,6 +1094,20 @@ onUnmounted(() => {
 
 function onOffline() {
 	offline.value = true
+}
+
+let waitingForElyBySkinChange = false
+
+function openElyBySkins() {
+	waitingForElyBySkinChange = true
+	void openUrl('https://ely.by/skins')
+}
+
+function onWindowFocus() {
+	if (!waitingForElyBySkinChange) return
+	waitingForElyBySkinChange = false
+	void loadSkins()
+	void minecraftAccounts.value?.refreshValues()
 }
 
 function onOnline() {
@@ -1209,10 +1231,7 @@ await loadSkins()
 									size="lg"
 									class="skin-preview-action-button"
 									:disabled="
-										!currentUser ||
-										isApplyingSkin ||
-										isSkinManagementReadOnly ||
-										isElyByPreviewOnly
+										!currentUser || isApplyingSkin || isSkinManagementReadOnly || isElyByPreviewOnly
 									"
 									:aria-label="formatMessage(messages.applyButton)"
 									@click="applySelectedSkin"
@@ -1320,9 +1339,13 @@ await loadSkins()
 				class="mb-4 flex items-start gap-3 rounded-[20px] border border-solid border-surface-5 bg-surface-3 p-4"
 			>
 				<InfoIcon class="mt-0.5 size-5 shrink-0 text-blue" />
-				<p class="m-0 text-sm leading-5 text-primary">
+				<p class="m-0 flex-1 text-sm leading-5 text-primary">
 					{{ formatMessage(messages.elyByAccountNotice) }}
 				</p>
+				<Button type="base" class="shrink-0" @click="openElyBySkins">
+					<ExternalIcon />
+					{{ formatMessage(messages.elyByChangeSkinButton) }}
+				</Button>
 			</div>
 			<VirtualSkinSectionList
 				ref="skinSectionList"

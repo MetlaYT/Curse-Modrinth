@@ -44,6 +44,9 @@ pub use self::discord::*;
 mod minecraft_auth;
 pub use self::minecraft_auth::*;
 
+mod curseforge_origins;
+pub use self::curseforge_origins::*;
+
 pub mod minecraft_skins;
 
 mod cache;

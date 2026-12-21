@@ -64,17 +64,21 @@
 					:current-version-id="
 						updatingModpack
 							? (instance.link?.version_id ?? '')
-							: (updatingProject?.version?.id ?? '')
+							: String(updatingProject?.curseforge?.file_id ?? updatingProject?.version?.id ?? '')
 					"
 					:is-app="true"
 					:project-type="updatingModpack ? 'modpack' : updatingProject?.project_type"
 					:project-icon-url="
-						updatingModpack ? displayedModpackProject?.icon_url : updatingProject?.project?.icon_url
+						updatingModpack
+							? displayedModpackProject?.icon_url
+							: (updatingProject?.curseforge?.icon_url ?? updatingProject?.project?.icon_url)
 					"
 					:project-name="
 						updatingModpack
 							? (displayedModpackProject?.title ?? formatMessage(commonMessages.modpackLabel))
-							: (updatingProject?.project?.title ?? updatingProject?.file_name)
+							: (updatingProject?.curseforge?.project_name ??
+								updatingProject?.project?.title ??
+								updatingProject?.file_name)
 					"
 					:loading="loadingVersions"
 					:loading-changelog="loadingChangelog"
@@ -100,6 +104,7 @@ import {
 	type ContentItem,
 	type ContentOwner,
 	ContentUpdaterModal,
+	type CurseForgeContentOrigin,
 	dedupeManagedContentItems,
 	defineMessages,
 	injectNotificationManager,
@@ -153,6 +158,16 @@ import { set_synced_pack_enabled, syncedPackKeys } from '@/helpers/synced-packs'
 import type { CacheBehaviour } from '@/helpers/types'
 import { highlightModInInstance } from '@/helpers/utils.js'
 import { injectContentInstall } from '@/providers/content-install'
+import {
+	type CurseForgeAvailableUpdate,
+	type CurseForgeProjectType,
+	findCurseForgeUpdates,
+	getCachedCurseForgeAuthors,
+	getCurseForgeChangelog,
+	getCurseForgeSwitcherVersions,
+	loadCurseForgeAuthors,
+	updateCurseForgeFile,
+} from '@/services/curseforge'
 
 import { injectInstancePage } from '../instance-context'
 import { instanceContentQueryOptions, instanceKeys } from '../query-options'
@@ -235,8 +250,128 @@ const {
 	isManagedModpack: isSharedMember,
 	isQuarantined,
 	canMutateContent,
-	canUpdateContent: canUpdateProject,
+	canUpdateContent: canUpdateModrinthProject,
 } = managedContentPolicy
+
+const curseforgeUpdates = ref(new Map<string, CurseForgeAvailableUpdate>())
+let curseforgeUpdateCheckKey = ''
+let curseforgeUpdateCheckedAt = 0
+const CURSEFORGE_UPDATE_CHECK_INTERVAL = 30 * 60 * 1000
+
+/** CurseForge files are only ever updated through CurseForge, other files through Modrinth. */
+function canUpdateProject(item: ContentItem) {
+	if (item.curseforge) {
+		return canMutateContent(item) && !!item.file_path && curseforgeUpdates.value.has(item.id)
+	}
+	return canUpdateModrinthProject(item)
+}
+
+async function checkCurseForgeUpdates(force = false) {
+	const current = instance.value
+	if (!current) return
+	const files = projects.value.flatMap((item) =>
+		item.curseforge
+			? [
+					{
+						hash: item.id,
+						projectId: item.curseforge.project_id,
+						fileId: item.curseforge.file_id,
+						projectType: item.curseforge.project_type,
+						releaseType: item.curseforge.release_type,
+					},
+				]
+			: [],
+	)
+	const key = `${current.id}|${current.game_version}|${current.loader}|${files
+		.map((file) => file.hash)
+		.sort()
+		.join(',')}`
+	if (
+		!force &&
+		key === curseforgeUpdateCheckKey &&
+		Date.now() - curseforgeUpdateCheckedAt < CURSEFORGE_UPDATE_CHECK_INTERVAL
+	)
+		return
+	curseforgeUpdateCheckKey = key
+	curseforgeUpdateCheckedAt = Date.now()
+	if (files.length === 0) {
+		curseforgeUpdates.value = new Map()
+		return
+	}
+	try {
+		const updates = await findCurseForgeUpdates(current.game_version, current.loader, files)
+		if (key !== curseforgeUpdateCheckKey) return
+		curseforgeUpdates.value = new Map(updates.map((update) => [update.hash, update]))
+		projects.value = projects.value.map((item) => ({
+			...item,
+			has_update: canUpdateProject(item),
+		}))
+	} catch (error) {
+		curseforgeUpdateCheckedAt = 0
+		console.warn('Could not check CurseForge updates', error)
+	}
+}
+
+const curseforgeAuthors = ref(getCachedCurseForgeAuthors())
+const requestedCurseForgeAuthors = new Set<number>()
+
+async function loadMissingCurseForgeAuthors() {
+	const missing = projects.value.flatMap((item) => {
+		const id = item.curseforge?.project_id
+		return id && !curseforgeAuthors.value[id] && !requestedCurseForgeAuthors.has(id) ? [id] : []
+	})
+	if (missing.length === 0) return
+	missing.forEach((id) => requestedCurseForgeAuthors.add(id))
+	try {
+		curseforgeAuthors.value = await loadCurseForgeAuthors([...new Set(missing)])
+	} catch (error) {
+		missing.forEach((id) => requestedCurseForgeAuthors.delete(id))
+		console.warn('Could not load CurseForge authors', error)
+	}
+}
+
+/** Replaces the installed file with the given CurseForge file, or with the found update. */
+async function updateCurseForgeItem(
+	mod: ContentItem,
+	fileId = curseforgeUpdates.value.get(mod.id)?.fileId,
+) {
+	if (!mod.curseforge || !mod.file_path || !fileId || !canChangeContentVersion(mod)) return
+	if (fileId === mod.curseforge.file_id) return
+	const operation = beginContentOperation(mod)
+	if (!operation) return
+
+	try {
+		await updateCurseForgeFile(
+			instance.value.id,
+			mod.file_path,
+			mod.curseforge.project_id,
+			fileId,
+			mod.curseforge.project_type,
+		)
+		const next = new Map(curseforgeUpdates.value)
+		next.delete(mod.id)
+		curseforgeUpdates.value = next
+		trackEvent('InstanceProjectUpdate', {
+			loader: instance.value.loader,
+			game_version: instance.value.game_version,
+			id: `curseforge:${mod.curseforge.project_id}`,
+			name: mod.curseforge.project_name,
+			project_type: mod.project_type,
+		})
+	} catch (err) {
+		handleError(err as Error)
+	} finally {
+		await refreshContentState('must_revalidate')
+		finishContentOperation(mod, operation)
+	}
+}
+
+async function updateCurseForgeItems(items: ContentItem[]) {
+	for (const item of items) {
+		const current = projects.value.find((project) => project.id === item.id)
+		if (current) await updateCurseForgeItem(current)
+	}
+}
 
 const contentQuery = useQuery(
 	computed(() => ({
@@ -987,6 +1122,7 @@ async function bulkUpdateSelections(selections: UpdateAllSelection[]) {
 }
 
 async function updateProject(mod: ContentItem) {
+	if (mod.curseforge) return await updateCurseForgeItem(mod)
 	if (!canUpdateProject(mod) || mod.locked) return
 	const operation = beginContentOperation(mod)
 	if (!operation) return
@@ -1043,6 +1179,11 @@ async function switchProjectVersion(mod: ContentItem, version: Labrinth.Versions
 
 async function handleUpdate(id: string) {
 	const item = projects.value.find((p) => getContentItemId(p) === id)
+	if (item?.curseforge) {
+		const update = curseforgeUpdates.value.get(item.id)
+		if (update && canUpdateProject(item)) await openCurseForgeVersions(item, update.fileId, false)
+		return
+	}
 	if (!item || item.locked || !canUpdateProject(item) || !item.project?.id || !item.version?.id)
 		return
 
@@ -1153,7 +1294,45 @@ async function handleUpdate(id: string) {
 	updatingProjectVersions.value = versions
 }
 
+async function openCurseForgeVersions(item: ContentItem, fileId: number, switchMode: boolean) {
+	const origin = item.curseforge
+	if (!origin || !canChangeContentVersion(item)) return
+
+	const requestId = beginUpdateRequest()
+	const itemId = getContentItemId(item)
+
+	updatingModpack.value = false
+	updatingProject.value = item
+	updatingProjectVersions.value = []
+	loadingVersions.value = true
+	loadingChangelog.value = false
+
+	await nextTick()
+	contentUpdaterModal.value?.show(String(fileId), { switchMode })
+
+	try {
+		const versions = await getCurseForgeSwitcherVersions(
+			origin.project_id,
+			origin.file_id,
+			instance.value.game_version,
+			instance.value.loader,
+			origin.project_type as CurseForgeProjectType,
+		)
+		if (!isActiveUpdateRequest(requestId) || getContentItemId(updatingProject.value) !== itemId)
+			return
+		updatingProjectVersions.value = versions
+	} catch (error) {
+		if (isActiveUpdateRequest(requestId)) handleError(error as Error)
+	} finally {
+		if (isActiveUpdateRequest(requestId)) loadingVersions.value = false
+	}
+}
+
 async function handleSwitchVersion(item: ContentItem) {
+	if (item.curseforge) {
+		await openCurseForgeVersions(item, item.curseforge.file_id, true)
+		return
+	}
 	if (!canChangeContentVersion(item)) return
 	if (!item.project?.id || !item.version?.id) return
 
@@ -1340,6 +1519,23 @@ async function fetchAndSpliceVersion(
 	onError?: (err: unknown) => void,
 	requestId = activeUpdateRequestId.value,
 ) {
+	const origin = updatingModpack.value ? null : updatingProject.value?.curseforge
+	if (origin) {
+		const changelog = await getCurseForgeChangelog(origin.project_id, Number(versionId)).catch(
+			(error) => {
+				onError?.(error)
+				return null
+			},
+		)
+		const version = updatingProjectVersions.value.find((version) => version.id === versionId)
+		if (changelog === null || !version || !isActiveUpdateRequest(requestId)) return
+		updatingProjectVersions.value = mergeVersionIntoList(updatingProjectVersions.value, {
+			...version,
+			// Indented HTML would be rendered as a Markdown code block.
+			changelog: changelog.replace(/^[ \t]+/gm, ''),
+		})
+		return
+	}
 	const fullVersion = (await get_version(versionId, cacheBehaviour).catch(
 		onError ?? (() => null),
 	)) as Labrinth.Versions.v2.Version | null
@@ -1437,7 +1633,9 @@ async function handleModalUpdate(
 		const requestId = activeUpdateRequestId.value
 
 		try {
-			if (mod.has_update && mod.update_version_id === selectedVersion.id) {
+			if (mod.curseforge) {
+				await updateCurseForgeItem(mod, Number(selectedVersion.id))
+			} else if (mod.has_update && mod.update_version_id === selectedVersion.id) {
 				await updateProject(mod)
 			} else {
 				await switchProjectVersion(mod, selectedVersion)
@@ -1583,6 +1781,8 @@ function applyContentData(contentData: InstanceContentData) {
 		...item,
 		has_update: canUpdateProject(item),
 	}))
+	void checkCurseForgeUpdates()
+	void loadMissingCurseForgeAuthors()
 
 	if (contentData.modpack) {
 		linkedModpackProject.value = contentData.modpack.project
@@ -1601,6 +1801,93 @@ function applyContentData(contentData: InstanceContentData) {
 function contentVersionLabel(item: ContentItem): string {
 	if (item.embedded_metadata?.version) return item.embedded_metadata.version
 	return formatMessage(commonMessages.unknownLabel)
+}
+
+function modrinthTableItem(item: ContentItem) {
+	return {
+		id: getContentItemId(item),
+		project: item.project ?? {
+			id: item.file_name,
+			slug: null,
+			title: item.embedded_metadata?.name ?? item.file_name.replace('.disabled', ''),
+			icon_url: item.embedded_metadata?.icon_url ?? null,
+		},
+		projectLink: item.project?.id
+			? { path: `/project/${item.project.id}`, query: { i: instancePage.instanceId.value } }
+			: undefined,
+		version: item.version ?? {
+			id: item.file_name,
+			version_number: contentVersionLabel(item),
+			file_name: item.file_name,
+		},
+		versionLink:
+			item.project?.id && item.version?.id
+				? {
+						path: `/project/${item.project.id}/version/${item.version.id}`,
+						query: { i: instancePage.instanceId.value },
+					}
+				: undefined,
+		owner: item.owner
+			? {
+					...item.owner,
+					link: contentOwnerLink(item.owner),
+				}
+			: undefined,
+		external: item.external ?? !item.project,
+		enabled: canMutateContent(item) ? item.enabled : undefined,
+		synced: !!item.synced_pack,
+		syncUpdatePending: item.synced_pack?.update_pending,
+		locked: item.locked,
+		installing: item.installing,
+		hideDelete: !canDeleteContent(item),
+		hideSwitchVersion: !canChangeContentVersion(item) || !item.project?.id || !item.version?.id,
+		hasUpdate: canUpdateProject(item) && !item.locked,
+		origin: item.project ? ('modrinth' as const) : undefined,
+	}
+}
+
+function curseForgeTableItem(item: ContentItem, origin: CurseForgeContentOrigin) {
+	const update = curseforgeUpdates.value.get(item.id)
+	const author = curseforgeAuthors.value[origin.project_id]
+	return {
+		id: getContentItemId(item),
+		project: {
+			id: String(origin.project_id),
+			slug: origin.project_slug ?? null,
+			title: origin.project_name,
+			icon_url: origin.icon_url ?? null,
+		},
+		projectLink: {
+			path: `/curseforge/project/${origin.project_id}`,
+			query: { i: instancePage.instanceId.value },
+		},
+		version: {
+			id: String(origin.file_id),
+			version_number: update
+				? `${origin.display_name} → ${update.displayName}`
+				: origin.display_name,
+			file_name: item.file_name,
+		},
+		owner: author
+			? {
+					id: String(author.id),
+					name: author.name,
+					avatar_url: author.avatarUrl ?? undefined,
+					type: 'user' as const,
+					link: () => void openUrl(author.url),
+				}
+			: undefined,
+		origin: 'curseforge' as const,
+		external: false,
+		enabled: canMutateContent(item) ? item.enabled : undefined,
+		synced: !!item.synced_pack,
+		syncUpdatePending: item.synced_pack?.update_pending,
+		locked: item.locked,
+		installing: item.installing,
+		hideDelete: !canDeleteContent(item),
+		hideSwitchVersion: !canChangeContentVersion(item) || !item.file_path,
+		hasUpdate: canUpdateProject(item) && !item.locked,
+	}
 }
 
 provideContentManager({
@@ -1642,11 +1929,15 @@ provideContentManager({
 	confirmAction: packActions.confirmAction,
 	confirmDeleteItems: packActions.confirmDeleteItems,
 	getDeleteDependencyWarning,
-	refresh: () => initProjects('must_revalidate'),
+	refresh: async () => {
+		await initProjects('must_revalidate')
+		await checkCurseForgeUpdates(true)
+	},
 	browse: handleBrowseContent,
 	uploadFiles: handleUploadFiles,
 	hasUpdateSupport: true,
 	updateItem: handleUpdate,
+	updateExternalItems: updateCurseForgeItems,
 	bulkUpdateSelections,
 	bulkUpdatesInBackground: true,
 	currentGameVersion: computed(() => instance.value.game_version),
@@ -1664,45 +1955,8 @@ provideContentManager({
 	getOverflowOptions,
 	shareItems: handleShareItems,
 	getItemId: getContentItemId,
-	mapToTableItem: (item: ContentItem) => ({
-		id: getContentItemId(item),
-		project: item.project ?? {
-			id: item.file_name,
-			slug: null,
-			title: item.embedded_metadata?.name ?? item.file_name.replace('.disabled', ''),
-			icon_url: item.embedded_metadata?.icon_url ?? null,
-		},
-		projectLink: item.project?.id
-			? { path: `/project/${item.project.id}`, query: { i: instancePage.instanceId.value } }
-			: undefined,
-		version: item.version ?? {
-			id: item.file_name,
-			version_number: contentVersionLabel(item),
-			file_name: item.file_name,
-		},
-		versionLink:
-			item.project?.id && item.version?.id
-				? {
-						path: `/project/${item.project.id}/version/${item.version.id}`,
-						query: { i: instancePage.instanceId.value },
-					}
-				: undefined,
-		owner: item.owner
-			? {
-					...item.owner,
-					link: contentOwnerLink(item.owner),
-				}
-			: undefined,
-		external: item.external ?? !item.project,
-		enabled: canMutateContent(item) ? item.enabled : undefined,
-		synced: !!item.synced_pack,
-		syncUpdatePending: item.synced_pack?.update_pending,
-		locked: item.locked,
-		installing: item.installing,
-		hideDelete: !canDeleteContent(item),
-		hideSwitchVersion: !canChangeContentVersion(item) || !item.project?.id || !item.version?.id,
-		hasUpdate: canUpdateProject(item) && !item.locked,
-	}),
+	mapToTableItem: (item: ContentItem) =>
+		item.curseforge ? curseForgeTableItem(item, item.curseforge) : modrinthTableItem(item),
 	showSharedContentFilter,
 	filterPersistKey: instance.value.id,
 	searchQueryParam: 'q',

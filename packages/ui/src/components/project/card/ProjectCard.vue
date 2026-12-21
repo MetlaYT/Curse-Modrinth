@@ -34,6 +34,7 @@
 							<div class="flex flex-col gap-1">
 								<div class="flex gap-2 items-center">
 									<ProjectCardTitle :title="title" compact />
+									<ProjectSourceIcon v-if="source" :source="source" />
 									<ProjectCardAuthor v-if="author" :author="author" />
 									<ProjectStatusBadge v-if="status" :status="status" class="text-sm" />
 								</div>
@@ -114,6 +115,7 @@
 			<div class="flex flex-col gap-2 grid-project-card-list__info">
 				<div class="flex gap-2 items-center">
 					<ProjectCardTitle :title="title" />
+					<ProjectSourceIcon v-if="source" :source="source" />
 					<ProjectCardAuthor v-if="author" :author="author" />
 					<ProjectStatusBadge v-if="status" :status="status" />
 				</div>
@@ -196,6 +198,7 @@ import type { RouteLocationRaw } from 'vue-router'
 
 import { AutoLink, Avatar } from '../../base'
 import { SmartClickable } from '../../base/index.ts'
+import ProjectSourceIcon, { type ProjectSource } from '../../base/ProjectSourceIcon.vue'
 import ProjectStatusBadge from '../ProjectStatusBadge.vue'
 import ServerModpackContent from '../server/ServerModpackContent.vue'
 import ServerOnlinePlayers from '../server/ServerOnlinePlayers.vue'
@@ -221,6 +224,8 @@ const props = defineProps<{
 	link?: string | RouteLocationRaw | (() => void)
 	iconUrl?: string
 	title: string
+	/** Catalog the project comes from, shown as a small icon by its title. */
+	source?: ProjectSource
 	author?: {
 		name: string
 		link?: string

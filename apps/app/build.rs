@@ -387,6 +387,7 @@ fn main() {
                         "progress_bars_list",
                         "get_opening_command",
                         "get_image_thumbnail",
+                        "get_minecraft_news",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
@@ -434,16 +435,16 @@ fn main() {
                         "ai_set_api_key",
                         "ai_clear_api_key",
                         "ai_chat",
-                        "curseforge_has_api_key",
-                        "curseforge_has_custom_api_key",
-                        "curseforge_set_api_key",
-                        "curseforge_clear_api_key",
                         "curseforge_search",
                         "curseforge_get_mod",
+                        "curseforge_get_mods",
+                        "curseforge_get_changelog",
                         "curseforge_get_categories",
                         "curseforge_get_files",
                         "curseforge_get_file",
                         "curseforge_install_file",
+                        "curseforge_update_file",
+                        "curseforge_find_updates",
                         "curseforge_prepare_modpack",
                     ])
                     .default_permission(

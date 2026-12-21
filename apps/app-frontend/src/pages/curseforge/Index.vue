@@ -1,24 +1,26 @@
 <script setup lang="ts">
 import type { Labrinth } from '@modrinth/api-client'
-import { PlusIcon } from '@modrinth/assets'
+import { CheckIcon, PlusIcon, SpinnerIcon } from '@modrinth/assets'
 import {
 	BrowsePageLayout,
+	type BrowseSearchResponse,
 	BrowseSidebar,
+	type CardAction,
 	commonMessages,
 	defineMessages,
 	injectNotificationManager,
 	provideBrowseManager,
+	type Tags,
 	useBrowseSearch,
 	useVIntl,
-	type BrowseSearchResponse,
-	type CardAction,
-	type Tags,
 } from '@modrinth/ui'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { toError } from '@/helpers/errors'
+import { get as getInstance, getInstanceIconUrl } from '@/helpers/instance'
 import { get_game_versions } from '@/helpers/tags'
+import type { GameInstance } from '@/helpers/types'
 import {
 	CURSEFORGE_CLASS_IDS,
 	CURSEFORGE_LOADER_TYPES,
@@ -27,13 +29,15 @@ import {
 	type CurseForgeMod,
 	type CurseForgeProjectType,
 	getCurseForgeCategories,
+	getInstalledCurseForgeProjectIds,
+	installCurseForgeProject,
 	searchCurseForge,
 } from '@/services/curseforge'
 
 const route = useRoute()
 const router = useRouter()
 const { formatMessage } = useVIntl()
-const { handleError } = injectNotificationManager()
+const { addNotification, handleError } = injectNotificationManager()
 
 const CURSEFORGE_PROJECT_TYPES: CurseForgeProjectType[] = [
 	'modpack',
@@ -78,7 +82,39 @@ const messages = defineMessages({
 		defaultMessage: 'Data Packs',
 	},
 	shadersProjectType: { id: 'app.browse.project-type.shaders', defaultMessage: 'Shaders' },
+	backToInstance: {
+		id: 'app.browse.back-to-instance',
+		defaultMessage: 'Back to instance',
+	},
+	installedTitle: {
+		id: 'app.curseforge.installed-title',
+		defaultMessage: 'Установлено с CurseForge',
+	},
+	installedText: {
+		id: 'app.curseforge.installed-text',
+		defaultMessage: '{project} ({file}) добавлен в {instance}.',
+	},
 })
+
+const instance = ref<GameInstance | null>(null)
+const installedProjectIds = ref<Set<number>>(new Set())
+const installingProjectIds = ref<Set<number>>(new Set())
+
+async function loadInstance(): Promise<void> {
+	const instanceId = typeof route.query.i === 'string' ? route.query.i : null
+	if (!instanceId) {
+		instance.value = null
+		installedProjectIds.value = new Set()
+		return
+	}
+	try {
+		instance.value = await getInstance(instanceId)
+		installedProjectIds.value = await getInstalledCurseForgeProjectIds(instanceId)
+	} catch (error) {
+		instance.value = null
+		console.warn('Could not load the instance for CurseForge installs', error)
+	}
+}
 
 function normalizeProjectType(value: unknown): CurseForgeProjectType {
 	if (
@@ -135,7 +171,12 @@ async function loadCategoriesFor(type: CurseForgeProjectType): Promise<void> {
 	}
 }
 
-await Promise.all([loadGameVersions(), loadCategoriesFor(initialProjectType)])
+await Promise.all([loadGameVersions(), loadCategoriesFor(initialProjectType), loadInstance()])
+
+watch(
+	() => route.query.i,
+	() => void loadInstance(),
+)
 
 const tags = computed<Tags>(() => {
 	const type = normalizeProjectType(projectType.value)
@@ -337,10 +378,25 @@ const browseRouteActive = computed(
 
 const maxResultsOptions = computed(() => [5, 10, 15, 20, 50])
 
+const instanceFilters = computed(() => {
+	const current = instance.value
+	const type = normalizeProjectType(projectType.value)
+	if (!current || type === 'modpack' || type === 'resourcepack') return []
+	const filters = []
+	if (current.game_version && !(type === 'shader' && current.loader === 'vanilla')) {
+		filters.push({ type: 'game_version', option: current.game_version })
+	}
+	if (type === 'mod' && current.loader in CURSEFORGE_LOADER_TYPES && current.loader !== 'quilt') {
+		filters.push({ type: 'mod_loader', option: current.loader })
+	}
+	return filters
+})
+
 const searchState = useBrowseSearch({
 	projectType,
 	tags,
 	active: browseRouteActive,
+	providedFilters: instanceFilters,
 	search,
 	persistentQueryParams: ['i'],
 	maxResultsOptions,
@@ -388,6 +444,7 @@ const selectableProjectTypes = computed(() => {
 		{
 			label: formatMessage(messages.modpacksProjectType),
 			href: `/curseforge/modpack${suffix}`,
+			shown: !instance.value,
 		},
 		{ label: formatMessage(messages.modsProjectType), href: `/curseforge/mod${suffix}` },
 		{
@@ -409,10 +466,70 @@ function getProjectLink(result: Labrinth.Search.v3.ResultSearchProject) {
 	}
 }
 
+function setInstalling(modId: number, installing: boolean) {
+	const next = new Set(installingProjectIds.value)
+	if (installing) next.add(modId)
+	else next.delete(modId)
+	installingProjectIds.value = next
+}
+
+async function installToInstance(result: Labrinth.Search.v3.ResultSearchProject) {
+	const current = instance.value
+	const modId = Number(result.project_id)
+	const type = normalizeProjectType(result.project_types[0] ?? projectType.value)
+	if (!current || type === 'modpack' || installingProjectIds.value.has(modId)) return
+
+	setInstalling(modId, true)
+	try {
+		const file = await installCurseForgeProject(modId, type, current, installedProjectIds.value)
+		installedProjectIds.value = new Set([...installedProjectIds.value, modId])
+		void getInstalledCurseForgeProjectIds(current.id).then((ids) => {
+			installedProjectIds.value = new Set([...installedProjectIds.value, ...ids])
+		})
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.installedTitle),
+			text: formatMessage(messages.installedText, {
+				project: result.name,
+				file: file.displayName || file.fileName,
+				instance: current.name,
+			}),
+		})
+	} catch (error) {
+		handleError(toError(error))
+	} finally {
+		setInstalling(modId, false)
+	}
+}
+
 function getCardActions(
 	result: Labrinth.Search.v3.ResultSearchProject,
 	_currentProjectType: string,
 ): CardAction[] {
+	const modId = Number(result.project_id)
+	const type = normalizeProjectType(result.project_types[0] ?? projectType.value)
+	if (instance.value && type !== 'modpack') {
+		const installing = installingProjectIds.value.has(modId)
+		const installed = installedProjectIds.value.has(modId)
+		return [
+			{
+				key: 'install',
+				label: formatMessage(
+					installing
+						? commonMessages.installingLabel
+						: installed
+							? commonMessages.installedLabel
+							: commonMessages.installButton,
+				),
+				icon: installing ? SpinnerIcon : installed ? CheckIcon : PlusIcon,
+				iconClass: installing ? 'animate-spin' : undefined,
+				disabled: installing || installed,
+				color: 'brand',
+				type: 'outlined',
+				onClick: () => installToInstance(result),
+			},
+		]
+	}
 	return [
 		{
 			key: 'install',
@@ -432,8 +549,19 @@ function getCardActions(
 	]
 }
 
-const emptyProvidedFilters = computed(() => [])
-const noInstallContext = computed(() => null)
+const installContext = computed(() => {
+	const current = instance.value
+	if (!current) return null
+	return {
+		name: current.name,
+		loader: current.loader,
+		gameVersion: current.game_version,
+		iconSrc: getInstanceIconUrl(current.icon_path),
+		backUrl: `/instance/${encodeURIComponent(current.id)}`,
+		backLabel: formatMessage(messages.backToInstance),
+		heading: formatMessage(commonMessages.installingContentLabel),
+	}
+})
 
 provideBrowseManager({
 	tags,
@@ -448,8 +576,9 @@ provideBrowseManager({
 	maxResultsOptions,
 	variant: 'app',
 	getCardActions,
-	installContext: noInstallContext,
-	providedFilters: emptyProvidedFilters,
+	installContext,
+	providedFilters: instanceFilters,
+	projectSource: 'curseforge',
 	hiddenFilterTypes,
 	showHideInstalled: computed(() => false),
 	showHideSelected: computed(() => false),

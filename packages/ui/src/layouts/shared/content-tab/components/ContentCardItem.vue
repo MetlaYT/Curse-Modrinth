@@ -22,6 +22,7 @@ import type { ButtonMenuOption } from '#ui/components/base/buttons'
 import { IconButton, TeleportOverflowMenu } from '#ui/components/base/buttons'
 import Checkbox from '#ui/components/base/Checkbox.vue'
 import ProgressSpinner from '#ui/components/base/ProgressSpinner.vue'
+import ProjectSourceIcon, { type ProjectSource } from '#ui/components/base/ProjectSourceIcon.vue'
 import Toggle from '#ui/components/base/Toggle.vue'
 import { defineMessages, useVIntl } from '#ui/composables/i18n'
 import { commonMessages } from '#ui/utils/common-messages'
@@ -69,6 +70,7 @@ interface Props {
 	versionLink?: string | RouteLocationRaw
 	owner?: ContentOwner
 	source?: ContentSource
+	origin?: ProjectSource
 	external?: boolean
 	enabled?: boolean
 	locked?: boolean
@@ -99,6 +101,7 @@ const props = withDefaults(defineProps<Props>(), {
 	versionLink: undefined,
 	owner: undefined,
 	source: undefined,
+	origin: undefined,
 	external: false,
 	enabled: undefined,
 	locked: false,
@@ -237,6 +240,7 @@ const installTooltip = computed(() => {
 						>
 							{{ projectTitle }}
 						</AutoLink>
+						<ProjectSourceIcon v-if="origin" :source="origin" />
 						<slot name="title-badges" />
 						<span
 							v-if="synced && hideActions"

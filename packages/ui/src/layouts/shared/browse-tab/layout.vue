@@ -342,6 +342,7 @@ function getProjectCardTags(result: Labrinth.Search.v3.ResultSearchProject, disp
 					:key="result.project_id"
 					:link="ctx.getProjectLink(result)"
 					:title="result.name"
+					:source="ctx.projectSource"
 					:icon-url="result.icon_url ?? undefined"
 					:author="{
 						name: result.organization == null ? result.author : result.organization,

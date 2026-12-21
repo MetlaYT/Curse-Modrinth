@@ -2,6 +2,7 @@ import type { Labrinth } from '@modrinth/api-client'
 import type { RouteLocationRaw } from 'vue-router'
 
 import type { ButtonMenuOption } from '#ui/components/base/buttons'
+import type { ProjectSource } from '#ui/components/base/ProjectSourceIcon.vue'
 
 export type ContentCardProject = Pick<
 	Labrinth.Projects.v2.Project,
@@ -58,6 +59,8 @@ export interface ContentCardTableItem {
 	versionLink?: string | RouteLocationRaw
 	owner?: ContentOwner
 	source?: ContentSource
+	/** Where the project really comes from, shown as a small icon by its name. */
+	origin?: ProjectSource
 	external?: boolean
 	enabled?: boolean
 	locked?: boolean
@@ -115,6 +118,21 @@ export interface ContentItem extends Omit<
 	external?: boolean
 	external_url?: string
 	embedded_metadata?: EmbeddedContentMetadata | null
+	curseforge?: CurseForgeContentOrigin | null
+}
+
+/** The CurseForge project and file a content file was installed from. */
+export interface CurseForgeContentOrigin {
+	project_id: number
+	file_id: number
+	project_type: string
+	project_name: string
+	project_slug?: string | null
+	icon_url?: string | null
+	file_name: string
+	display_name: string
+	release_type: number
+	date_published?: string | null
 }
 
 export type ManagedContentProject = Pick<

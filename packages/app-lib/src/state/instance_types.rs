@@ -132,6 +132,9 @@ pub struct ContentFile {
     pub update_version_id: Option<String>,
     pub project_type: ProjectType,
     pub source_kind: Option<ContentSourceKind>,
+    /// Set when the file was installed from CurseForge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curseforge: Option<super::CurseForgeOrigin>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

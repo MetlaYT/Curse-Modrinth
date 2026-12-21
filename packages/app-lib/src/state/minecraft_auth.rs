@@ -1694,6 +1694,37 @@ fn elyby_texture_key(url: &Url) -> Arc<str> {
         .unwrap_or_else(|| Arc::from("elyby-skin"))
 }
 
+/// Downloads an Ely.by texture into a `data:` URL.
+///
+/// Ely.by serves textures without CORS headers, so the app webview cannot read them
+/// from their original URL. Falls back to that URL if the download fails.
+async fn embed_ely_by_texture(url: Url) -> Url {
+    let response = async {
+        INSECURE_REQWEST_CLIENT
+            .get(url.as_str())
+            .header("Accept", "image/png")
+            .timeout(std::time::Duration::from_secs(10))
+            .send()
+            .await?
+            .error_for_status()?
+            .bytes()
+            .await
+    }
+    .await;
+
+    match response {
+        Ok(png) if png.starts_with(b"\x89PNG\r\n\x1a\n") => Url::parse(
+            &format!("data:image/png;base64,{}", BASE64_STANDARD.encode(&png)),
+        )
+        .unwrap_or(url),
+        Ok(_) => url,
+        Err(err) => {
+            tracing::debug!("Could not download Ely.by texture {url}: {err}");
+            url
+        }
+    }
+}
+
 /// Fetches the current skin and cape textures from the Ely.by skin system.
 /// Returns `None` when the player has no textures configured.
 pub async fn fetch_ely_by_textures(
@@ -1754,7 +1785,7 @@ pub async fn fetch_ely_by_textures(
                 });
             let texture_key = elyby_texture_key(&url);
             Some(ElyBySkinTexture {
-                url,
+                url: embed_ely_by_texture(url).await,
                 variant,
                 texture_key,
             })
@@ -1763,7 +1794,9 @@ pub async fn fetch_ely_by_textures(
     };
 
     let cape_url = match raw.cape {
-        Some(cape) => Some(elyby_https_url(&cape.url)?),
+        Some(cape) => {
+            Some(embed_ely_by_texture(elyby_https_url(&cape.url)?).await)
+        }
         None => None,
     };
 

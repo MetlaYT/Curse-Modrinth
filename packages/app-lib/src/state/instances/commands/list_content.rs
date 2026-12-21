@@ -612,6 +612,7 @@ pub(crate) async fn dependencies_to_content_items(
                 date_added: None,
                 source_kind: None,
                 embedded_metadata: None,
+                curseforge: None,
             })
         })
         .collect::<Vec<_>>();
@@ -738,6 +739,8 @@ async fn content_projects_for_scope_inner(
         .into_iter()
         .map(|file| (file.hash.clone(), file))
         .collect::<HashMap<_, _>>();
+    let curseforge_origins =
+        crate::state::CurseForgeOrigin::get_many(&hashes, &state.pool).await?;
     let installed_channels = if packs_only {
         HashMap::new()
     } else {
@@ -841,26 +844,31 @@ async fn content_projects_for_scope_inner(
             }
         }
 
-        let update_version_id = metadata.as_ref().and_then(|metadata| {
-            let project_id = entry
-                .and_then(|entry| entry.project_id.as_deref())
-                .unwrap_or(&metadata.project_id);
-            if metadata.project_id != project_id {
-                return None;
-            }
-            let versions =
-                updates_by_hash.remove(&file.sha1).unwrap_or_default();
-            if versions
-                .iter()
-                .any(|version| version.id == metadata.version_id)
-            {
-                return None;
-            }
-            versions
-                .into_iter()
-                .find(|version| version.project_id == project_id)
-                .map(|version| version.id)
-        });
+        let curseforge =
+            curseforge_origins.get(&file.sha1.to_lowercase()).cloned();
+        let update_version_id = metadata
+            .as_ref()
+            .filter(|_| curseforge.is_none())
+            .and_then(|metadata| {
+                let project_id = entry
+                    .and_then(|entry| entry.project_id.as_deref())
+                    .unwrap_or(&metadata.project_id);
+                if metadata.project_id != project_id {
+                    return None;
+                }
+                let versions =
+                    updates_by_hash.remove(&file.sha1).unwrap_or_default();
+                if versions
+                    .iter()
+                    .any(|version| version.id == metadata.version_id)
+                {
+                    return None;
+                }
+                versions
+                    .into_iter()
+                    .find(|version| version.project_id == project_id)
+                    .map(|version| version.id)
+            });
 
         output.insert(
             file.relative_path.clone(),
@@ -877,6 +885,7 @@ async fn content_projects_for_scope_inner(
                 metadata: file_metadata_from_entry_or_cache(entry, metadata),
                 project_type,
                 source_kind: entry.map(|entry| entry.source_kind),
+                curseforge,
             },
         );
     }
@@ -1008,16 +1017,24 @@ async fn content_files_to_content_items(
         .iter()
         .enumerate()
         .map(|(index, (path, file))| {
-            let project = file.metadata.as_ref().and_then(|metadata| {
-                meta.projects
-                    .iter()
-                    .find(|project| project.id == metadata.project_id)
-            });
-            let version = file.metadata.as_ref().and_then(|metadata| {
-                meta.versions
-                    .iter()
-                    .find(|version| version.id == metadata.version_id)
-            });
+            let project = file
+                .metadata
+                .as_ref()
+                .filter(|_| file.curseforge.is_none())
+                .and_then(|metadata| {
+                    meta.projects
+                        .iter()
+                        .find(|project| project.id == metadata.project_id)
+                });
+            let version = file
+                .metadata
+                .as_ref()
+                .filter(|_| file.curseforge.is_none())
+                .and_then(|metadata| {
+                    meta.versions
+                        .iter()
+                        .find(|version| version.id == metadata.version_id)
+                });
             let owner = project.and_then(|project| {
                 resolve_owner(project, &meta.teams, &meta.organizations)
             });
@@ -1050,6 +1067,7 @@ async fn content_files_to_content_items(
                 date_added: modification_times[index].clone(),
                 source_kind: file.source_kind,
                 embedded_metadata: embedded_metadata.get(&file.hash).cloned(),
+                curseforge: file.curseforge.clone(),
             }
         })
         .collect::<Vec<_>>();

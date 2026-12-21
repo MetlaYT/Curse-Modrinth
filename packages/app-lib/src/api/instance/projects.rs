@@ -3,7 +3,8 @@ use crate::event::InstancePayloadType;
 use crate::event::emit::emit_instance;
 use crate::state::instances::adapters::sqlite::instance_rows;
 use crate::state::{
-    CacheBehaviour, CachedEntry, ContentSourceKind, ProjectType, State,
+    CacheBehaviour, CachedEntry, ContentSourceKind, CurseForgeOrigin,
+    ProjectType, State,
 };
 use crate::util::fetch;
 use anyhow::bail;
@@ -225,6 +226,17 @@ pub async fn add_project_from_path(
     emit_instance(instance_id, InstancePayloadType::Edited).await?;
 
     Ok(project_path)
+}
+
+/// Records that the content file with this SHA-1 hash was installed from
+/// CurseForge, so it keeps its origin and is updated through CurseForge.
+#[tracing::instrument]
+pub async fn record_curseforge_origin(
+    sha1: &str,
+    origin: &CurseForgeOrigin,
+) -> crate::Result<()> {
+    let state = State::get().await?;
+    origin.record(sha1, &state.pool).await
 }
 
 #[tracing::instrument]

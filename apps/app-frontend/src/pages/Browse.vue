@@ -1259,6 +1259,7 @@ const dismissedPhotosensitivityFilterWarning = computed({
 provideBrowseManager({
 	tags,
 	projectType,
+	projectSource: 'modrinth',
 	...searchState,
 	advancedFiltersCollapsed,
 	dismissedPhotosensitivityFilterWarning,

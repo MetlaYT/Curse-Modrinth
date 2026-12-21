@@ -898,7 +898,9 @@ async function openUpdateAll(items: ContentItem[]) {
 		loadingUpdateAll.value
 	)
 		return
-	const candidates = getUpdateAllCandidates(items)
+	const external = items.filter((item) => item.has_update && !item.locked && item.curseforge)
+	if (external.length > 0 && ctx.updateExternalItems) void ctx.updateExternalItems(external)
+	const candidates = getUpdateAllCandidates(items).filter((item) => !item.curseforge)
 	if (candidates.length === 0) return
 	if (candidates.length === 1 && ctx.updateItem) {
 		handleUpdateById(getItemId(candidates[0]))

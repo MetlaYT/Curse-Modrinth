@@ -11,6 +11,7 @@ import {
 	DropdownSelect,
 	injectNotificationManager,
 	NewModal,
+	ProjectSourceIcon,
 	useFormatBytes,
 	useFormatNumber,
 } from '@modrinth/ui'
@@ -18,7 +19,7 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { injectSettingsActions } from '@/features/settings/settings-actions'
+import { toError } from '@/helpers/errors'
 import {
 	install_create_modpack_instance,
 	installJobInstanceId,
@@ -35,20 +36,21 @@ import {
 	type CurseForgeMod,
 	type CurseForgePreparedPack,
 	type CurseForgeProjectType,
+	findCompatibleCurseForgeFile,
+	getCompatibleCurseForgeLoaders,
 	getCurseForgeFiles,
 	getCurseForgeLoader,
-	getCurseForgeLoaderType,
 	getCurseForgeMcVersion,
 	getCurseForgeProject,
-	installCurseForgeFile,
+	getInstalledCurseForgeProjectIds,
+	installCurseForgeFiles,
+	isCurseForgeFileCompatible,
 	prepareCurseForgeModpack,
 	resolveCurseForgeInstallPlan,
 } from '@/services/curseforge'
-import { toError } from '@/helpers/errors'
 
 const route = useRoute()
 const router = useRouter()
-const settingsActions = injectSettingsActions()
 const appEvents = injectAppEvents()
 const { addNotification, handleError } = injectNotificationManager()
 const formatNumber = useFormatNumber()
@@ -124,11 +126,11 @@ const targetCompatibility = computed(() => {
 	const fileVersion = getCurseForgeMcVersion(file)
 	const fileLoader = getCurseForgeLoader(file)
 	const issues: string[] = []
-	if (fileVersion && fileVersion !== instance.game_version) {
+	if (fileVersion && !file.gameVersions.includes(instance.game_version)) {
 		issues.push(`File targets Minecraft ${fileVersion}, instance runs ${instance.game_version}`)
 	}
 	if (fileLoader && instance.loader !== 'vanilla') {
-		if (fileLoader !== instance.loader) {
+		if (!getCompatibleCurseForgeLoaders(instance.loader).includes(fileLoader)) {
 			issues.push(
 				`File targets ${loaderLabels[fileLoader] ?? fileLoader}, instance uses ${instance.loader}`,
 			)
@@ -250,10 +252,6 @@ function back(): void {
 	})
 }
 
-function openSettings(): void {
-	settingsActions.openIntegrations('curseforge')
-}
-
 function resolvePresetInstance(preferredId?: string): string {
 	const candidate = preferredId || instanceQueryId.value
 	if (!candidate) return ''
@@ -266,14 +264,39 @@ function pickBestFile(instance: GameInstance | null): CurseForgeFile | null {
 	if (candidates.length === 0) return null
 	if (!instance) return candidates[0]
 
-	const match = candidates.find((file) => {
-		const version = getCurseForgeMcVersion(file)
-		const loader = getCurseForgeLoader(file)
-		const versionOk = !version || version === instance.game_version
-		const loaderOk = !loader || instance.loader === 'vanilla' || loader === instance.loader
-		return versionOk && loaderOk
-	})
+	const match = candidates.find((file) =>
+		isCurseForgeFileCompatible(
+			file,
+			instance.game_version,
+			instance.loader,
+			installProjectType.value === 'modpack' ? 'mod' : installProjectType.value,
+		),
+	)
 	return match ?? candidates[0]
+}
+
+/** Asks CurseForge for the file that fits the instance, not only the loaded page of files. */
+async function bestFileFor(instance: GameInstance | null): Promise<CurseForgeFile | null> {
+	if (instance && !isModpack.value) {
+		try {
+			const file = await findCompatibleCurseForgeFile(
+				projectId.value,
+				installProjectType.value,
+				instance.game_version,
+				instance.loader,
+			)
+			if (file) return file
+		} catch (error) {
+			console.warn('Could not find a compatible CurseForge file', error)
+		}
+	}
+	return pickBestFile(instance)
+}
+
+async function installBestFile(): Promise<void> {
+	selectedInstanceId.value = resolvePresetInstance(instanceQueryId.value)
+	const file = isModpack.value ? files.value[0] : await bestFileFor(selectedInstance.value)
+	if (file) await openInstall(file, instanceQueryId.value)
 }
 
 async function openInstall(file: CurseForgeFile, preferredInstanceId?: string): Promise<void> {
@@ -295,7 +318,7 @@ async function handleRouteInstallRequest(): Promise<void> {
 	if (!project.value || files.value.length === 0) return
 
 	selectedInstanceId.value = resolvePresetInstance()
-	const file = pickBestFile(selectedInstance.value)
+	const file = await bestFileFor(selectedInstance.value)
 	if (!file) return
 
 	await openInstall(file, selectedInstanceId.value)
@@ -320,7 +343,8 @@ async function loadDependencies(): Promise<void> {
 			projectId.value,
 			targetFile.value,
 			selectedInstance.value.game_version,
-			getCurseForgeLoaderType(selectedInstance.value.loader),
+			selectedInstance.value.loader,
+			await getInstalledCurseForgeProjectIds(selectedInstance.value.id),
 		)
 		dependencies.value = plan.filter((entry) => entry.modId !== projectId.value)
 	} catch {
@@ -337,11 +361,14 @@ async function installSelectedFile(): Promise<void> {
 	installing.value = true
 	installProgress.value = `Installing ${project.value?.name ?? 'project'}...`
 	try {
-		await installCurseForgeFile(instance.id, projectId.value, file.id, installProjectType.value)
-		for (const dependency of dependencies.value) {
-			installProgress.value = `Installing dependency ${dependency.name}...`
-			await installCurseForgeFile(instance.id, dependency.modId, dependency.file.id, 'mod')
-		}
+		await installCurseForgeFiles(instance.id, [
+			{ modId: projectId.value, fileId: file.id, projectType: installProjectType.value },
+			...dependencies.value.map((dependency) => ({
+				modId: dependency.modId,
+				fileId: dependency.file.id,
+				projectType: 'mod' as const,
+			})),
+		])
 		addNotification({
 			type: 'success',
 			title: 'Installed from CurseForge',
@@ -463,7 +490,10 @@ watch(
 					<CurseForgeIcon class="size-10 text-secondary" />
 				</div>
 				<div class="min-w-0 flex-1">
-					<h1 class="m-0 text-2xl font-semibold text-contrast">{{ project.name }}</h1>
+					<div class="flex items-center gap-2">
+						<h1 class="m-0 text-2xl font-semibold text-contrast">{{ project.name }}</h1>
+						<ProjectSourceIcon source="curseforge" />
+					</div>
 					<p class="m-0 mt-1 text-secondary">by {{ authorNames }}</p>
 					<p class="m-0 mt-3 max-w-3xl text-secondary">{{ project.summary }}</p>
 					<div class="mt-3 flex flex-wrap items-center gap-4 text-sm text-secondary">
@@ -490,9 +520,9 @@ watch(
 						type="colored"
 						color="brand"
 						:disabled="!modDistributionAllowed || preparingPack"
-						@click="openInstall(files[0], instanceQueryId)"
+						@click="installBestFile"
 					>
-						{{ isModpack ? 'Install modpack' : 'Install latest file' }}
+						{{ isModpack ? 'Install modpack' : 'Install' }}
 					</Button>
 					<p
 						v-if="!modDistributionAllowed"
@@ -560,7 +590,7 @@ watch(
 						<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-secondary">
 							<span>{{ fileMetadata(file) }}</span>
 							<span>{{ fileSize(file.fileLength) }}</span>
-							<span>{{ fileDate(file.dateUploaded) }}</span>
+							<span>{{ fileDate(file.fileDate) }}</span>
 							<span>{{ downloadCount(file.downloadCount) }} downloads</span>
 							<span v-if="file.dependencies.length">
 								{{ file.dependencies.length }} dependencies

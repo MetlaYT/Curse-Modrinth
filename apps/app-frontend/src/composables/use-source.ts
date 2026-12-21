@@ -42,6 +42,15 @@ function setSource(value: ContentSource): void {
 	source.value = value
 }
 
+const CURSEFORGE_CATALOG_TYPES = ['mod', 'modpack', 'resourcepack', 'datapack', 'shader']
+
+/** Catalog page of the selected source for a project type. */
+function catalogPath(projectType: string): string {
+	return source.value === 'curseforge' && CURSEFORGE_CATALOG_TYPES.includes(projectType)
+		? `/curseforge/${projectType}`
+		: `/browse/${projectType}`
+}
+
 function toggleSource(): void {
 	source.value = source.value === 'curseforge' ? 'modrinth' : 'curseforge'
 }
@@ -51,6 +60,7 @@ const contentSource = {
 	isCurseForge,
 	setSource,
 	toggleSource,
+	catalogPath,
 	options: CONTENT_SOURCES,
 }
 

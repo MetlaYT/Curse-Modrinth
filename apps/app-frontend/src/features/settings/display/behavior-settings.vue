@@ -52,6 +52,10 @@ const messages = defineMessages({
 		id: 'app.behavior-settings.content.title',
 		defaultMessage: 'Home and content',
 	},
+	skinsTitle: {
+		id: 'app.behavior-settings.skins.title',
+		defaultMessage: 'Скины',
+	},
 	confirmationsTitle: {
 		id: 'app.behavior-settings.confirmations.title',
 		defaultMessage: 'Confirmations',
@@ -118,8 +122,24 @@ const messages = defineMessages({
 	},
 	showElyBySkinsDescription: {
 		id: 'app.appearance-settings.show-elyby-skins.description',
+		defaultMessage: 'Показывать раздел Ely.by со скином вашего ника на странице выбора скинов.',
+	},
+	elyBySkinsInGameTitle: {
+		id: 'app.appearance-settings.elyby-skins-in-game.title',
+		defaultMessage: 'Скины Ely.by в игре',
+	},
+	elyBySkinsInGameDescription: {
+		id: 'app.appearance-settings.elyby-skins-in-game.description',
 		defaultMessage:
-			'Показывать раздел Ely.by со скином вашего ника на странице выбора скинов.',
+			'Показывать в игре скины игроков с Ely.by, а не только с лицензией. Работает в сборках на Fabric и Quilt: при запуске лаунчер подключает мод CustomSkinLoader, папку mods он не меняет.',
+	},
+	elyBySkinsInGameElyByAccountDescription: {
+		id: 'app.appearance-settings.elyby-skins-in-game.elyby-account-description',
+		defaultMessage: 'Вы вошли через Ely.by, поэтому скины Ely.by в игре видны всегда.',
+	},
+	showElyBySkinsElyByAccountDescription: {
+		id: 'app.appearance-settings.show-elyby-skins.elyby-account-description',
+		defaultMessage: 'Вы вошли через Ely.by, поэтому скины Ely.by показываются всегда.',
 	},
 	unknownPackWarningTitle: {
 		id: 'app.appearance-settings.unknown-pack-warning.title',
@@ -150,6 +170,7 @@ type BehaviorSettingsState = {
 	showPlayTime: boolean
 	hideNametag: boolean
 	showElyBySkins: boolean
+	elyBySkinsInGame: boolean
 	warnOnUnknownModpacks: boolean
 	skipNonEssentialWarnings: boolean
 }
@@ -167,9 +188,8 @@ const selectedAccountProvider = computed(
 		accounts.value.find((account) => account.profile?.id === defaultUserId.value)?.provider ??
 		'microsoft',
 )
-const showElyBySkinsToggle = computed(
-	() => accounts.value.length > 0 && selectedAccountProvider.value === 'microsoft',
-)
+const showElyBySkinsToggle = computed(() => accounts.value.length > 0)
+const elyBySkinsAlwaysShown = computed(() => selectedAccountProvider.value === 'elyby')
 
 const settingsQuery = useQuery(appSettingsQueryOptions())
 await settingsQuery.suspense()
@@ -186,6 +206,7 @@ function getBehaviorSettingsState(settings: AppSettings): BehaviorSettingsState 
 		hideRightSidebar: settings.toggle_sidebar,
 		hideNametag: settings.hide_nametag_skins_page,
 		showElyBySkins: settings.show_ely_by_skins ?? true,
+		elyBySkinsInGame: settings.ely_by_skins_in_game ?? false,
 	}
 }
 
@@ -216,6 +237,7 @@ const settingsMutation = useMutation({
 			toggle_sidebar: value.hideRightSidebar,
 			hide_nametag_skins_page: value.hideNametag,
 			show_ely_by_skins: value.showElyBySkins,
+			ely_by_skins_in_game: value.elyBySkinsInGame,
 			refocus_on_game_close: value.refocusOnGameClose,
 			compact_instance_cards: value.compactInstanceCards,
 			show_play_time: value.showPlayTime,
@@ -351,6 +373,59 @@ onBeforeUnmount(() => {
 		</div>
 	</section>
 
+	<section
+		v-if="showElyBySkinsToggle"
+		class="mt-8 border-0 border-t border-solid border-divider pt-6"
+	>
+		<h2 class="m-0 text-xl font-semibold text-contrast">
+			{{ formatMessage(messages.skinsTitle) }}
+		</h2>
+		<div class="mt-4 flex flex-col gap-6">
+			<div class="flex items-center justify-between gap-4">
+				<div>
+					<h3 class="m-0 text-lg font-semibold text-contrast">
+						{{ formatMessage(messages.showElyBySkinsTitle) }}
+					</h3>
+					<p class="m-0 mt-1">
+						{{
+							formatMessage(
+								elyBySkinsAlwaysShown
+									? messages.showElyBySkinsElyByAccountDescription
+									: messages.showElyBySkinsDescription,
+							)
+						}}
+					</p>
+				</div>
+				<Toggle v-if="elyBySkinsAlwaysShown" id="show-ely-by-skins" :model-value="true" disabled />
+				<Toggle v-else id="show-ely-by-skins" v-model="current.showElyBySkins" />
+			</div>
+
+			<div class="flex items-center justify-between gap-4">
+				<div>
+					<h3 class="m-0 text-lg font-semibold text-contrast">
+						{{ formatMessage(messages.elyBySkinsInGameTitle) }}
+					</h3>
+					<p class="m-0 mt-1">
+						{{
+							formatMessage(
+								elyBySkinsAlwaysShown
+									? messages.elyBySkinsInGameElyByAccountDescription
+									: messages.elyBySkinsInGameDescription,
+							)
+						}}
+					</p>
+				</div>
+				<Toggle
+					v-if="elyBySkinsAlwaysShown"
+					id="ely-by-skins-in-game"
+					:model-value="true"
+					disabled
+				/>
+				<Toggle v-else id="ely-by-skins-in-game" v-model="current.elyBySkinsInGame" />
+			</div>
+		</div>
+	</section>
+
 	<section class="mt-8 border-0 border-t border-solid border-divider pt-6">
 		<h2 class="m-0 text-xl font-semibold text-contrast">
 			{{ formatMessage(messages.contentTitle) }}
@@ -384,16 +459,6 @@ onBeforeUnmount(() => {
 					<p class="m-0 mt-1">{{ formatMessage(messages.hideNametagDescription) }}</p>
 				</div>
 				<Toggle id="hide-nametag-skins-page" v-model="current.hideNametag" />
-			</div>
-
-			<div v-if="showElyBySkinsToggle" class="flex items-center justify-between gap-4">
-				<div>
-					<h3 class="m-0 text-lg font-semibold text-contrast">
-						{{ formatMessage(messages.showElyBySkinsTitle) }}
-					</h3>
-					<p class="m-0 mt-1">{{ formatMessage(messages.showElyBySkinsDescription) }}</p>
-				</div>
-				<Toggle id="show-ely-by-skins" v-model="current.showElyBySkins" />
 			</div>
 		</div>
 	</section>

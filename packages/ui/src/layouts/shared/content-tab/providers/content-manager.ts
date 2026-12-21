@@ -72,6 +72,8 @@ export interface ContentManagerContext {
 	hasUpdateSupport: boolean
 	bulkUpdatesInBackground?: boolean
 	updateItem?: (id: string) => void
+	/** Updates items whose updates do not come from Modrinth, such as CurseForge files. */
+	updateExternalItems?: (items: ContentItem[]) => Promise<void>
 	bulkUpdateSelections?: (
 		selections: UpdateAllSelection[],
 		onProgress?: (completed: number) => void,

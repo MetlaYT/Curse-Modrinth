@@ -232,6 +232,7 @@ type AppSettings = {
 	show_screenshots_tab_in_instances: boolean
 	show_skin_selector_in_sidebar: boolean
 	show_ely_by_skins: boolean
+	ely_by_skins_in_game: boolean
 
 	telemetry: boolean
 	discord_rpc: boolean

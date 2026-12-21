@@ -52,8 +52,18 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
             progress_bars_list,
             get_opening_command,
             super::thumbnails::get_image_thumbnail,
+            get_minecraft_news,
         ])
         .build()
+}
+
+/// Minecraft news and critical issues for the sidebar. Without `refresh` it
+/// returns the cached feed without touching the network.
+#[tauri::command]
+pub async fn get_minecraft_news(
+    refresh: bool,
+) -> Result<theseus::minecraft_news::MinecraftNewsFeed> {
+    Ok(theseus::minecraft_news::get(refresh).await?)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

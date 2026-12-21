@@ -8,6 +8,7 @@ pub mod jre;
 pub mod logs;
 pub mod metadata;
 pub mod minecraft_auth;
+pub mod minecraft_news;
 pub mod minecraft_skins;
 pub mod mr_auth;
 pub mod onboarding_checklist;
@@ -24,9 +25,9 @@ pub mod data {
     pub use crate::state::{
         AppliedContentSetPatch, CacheBehaviour, CacheValueType, ContentFile,
         ContentItem, ContentItemOwner, ContentItemProject, ContentItemVersion,
-        CreateInstance, Credentials, Dependency, DirectoryInfo, EditInstance,
-        Hooks, InstanceIconBackground, InstanceIconConfig,
-        InstanceInstallCandidate, InstanceInstallTarget,
+        CreateInstance, Credentials, CurseForgeOrigin, Dependency,
+        DirectoryInfo, EditInstance, Hooks, InstanceIconBackground,
+        InstanceIconConfig, InstanceInstallCandidate, InstanceInstallTarget,
         InstanceLaunchOverridesPatch, InstanceLink, InstanceMetadata,
         InstanceSyncedOption, InstanceSyncedOptions, InstanceTabVisibility,
         JavaVersion, LinkedModpackInfo, MemorySettings, ModLoader,

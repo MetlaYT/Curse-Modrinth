@@ -36,6 +36,7 @@ use std::sync::Arc;
 use tokio::process::Command;
 
 mod args;
+mod custom_skin_loader;
 pub(crate) mod hooks;
 mod library;
 
@@ -928,6 +929,95 @@ async fn ensure_authlib_injector(
     Ok(path)
 }
 
+const ELY_BY_METADATA_URL: &str =
+    "https://account.ely.by/api/authlib-injector";
+const ELY_BY_METADATA_MAX_AGE: std::time::Duration =
+    std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Returns the JVM argument that hands the Ely.by server metadata to
+/// authlib-injector, so the game does not have to request it on every start.
+///
+/// Without it authlib-injector requests the metadata itself.
+async fn ely_by_metadata_argument(state: &State) -> Option<String> {
+    use base64::Engine;
+
+    let path = state
+        .directories
+        .caches_dir()
+        .join("authlib-injector")
+        .join("ely-by-metadata.json");
+    let cached = tokio::fs::read(&path)
+        .await
+        .ok()
+        .filter(|metadata| is_ely_by_metadata(metadata));
+    let metadata = match cached {
+        Some(metadata) => {
+            let is_fresh = tokio::fs::metadata(&path)
+                .await
+                .and_then(|file| file.modified())
+                .is_ok_and(|modified| {
+                    modified
+                        .elapsed()
+                        .is_ok_and(|age| age < ELY_BY_METADATA_MAX_AGE)
+                });
+            if !is_fresh {
+                tokio::spawn(async move {
+                    if let Err(error) = download_ely_by_metadata(&path).await {
+                        tracing::warn!(
+                            "Failed to refresh Ely.by metadata: {error}"
+                        );
+                    }
+                });
+            }
+            metadata
+        }
+        None => match download_ely_by_metadata(&path).await {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                tracing::warn!("Failed to load Ely.by metadata: {error}");
+                return None;
+            }
+        },
+    };
+
+    Some(format!(
+        "-Dauthlibinjector.yggdrasil.prefetched={}",
+        base64::engine::general_purpose::STANDARD.encode(metadata)
+    ))
+}
+
+fn is_ely_by_metadata(metadata: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(metadata).is_ok_and(
+        |metadata| {
+            metadata
+                .get("signaturePublickey")
+                .is_some_and(serde_json::Value::is_string)
+        },
+    )
+}
+
+async fn download_ely_by_metadata(path: &Path) -> crate::Result<Vec<u8>> {
+    let metadata = crate::util::fetch::REQWEST_CLIENT
+        .get(ELY_BY_METADATA_URL)
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await?
+        .error_for_status()?
+        .bytes()
+        .await?
+        .to_vec();
+    if !is_ely_by_metadata(&metadata) {
+        bail!(ErrorKind::LauncherError(
+            "Ely.by returned invalid metadata".to_string()
+        ));
+    }
+
+    let temp_path = path.with_extension("json.part");
+    tokio::fs::write(&temp_path, &metadata).await?;
+    tokio::fs::rename(&temp_path, path).await?;
+    Ok(metadata)
+}
+
 #[tracing::instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
 pub async fn launch_minecraft(
@@ -943,6 +1033,7 @@ pub async fn launch_minecraft(
     mut quick_play_type: QuickPlayType,
     state: &Arc<State>,
 ) -> crate::Result<ProcessMetadata> {
+    let launch_started = std::time::Instant::now();
     let instance = &context.instance;
     let content_set = &context.applied_content_set;
 
@@ -1164,6 +1255,26 @@ pub async fn launch_minecraft(
             None
         };
 
+    let mut java_args = Vec::from(java_args);
+    if authlib_injector_path.is_some() {
+        java_args.extend(ely_by_metadata_argument(state).await);
+    }
+    if credentials.provider == MinecraftAccountProvider::Microsoft
+        && crate::state::Settings::get(&state.pool)
+            .await
+            .is_ok_and(|settings| settings.ely_by_skins_in_game)
+    {
+        java_args.extend(
+            custom_skin_loader::jvm_arguments(
+                content_set.loader,
+                &content_set.game_version,
+                &instance_path,
+                state,
+            )
+            .await,
+        );
+    }
+
     command.args(
         args::get_jvm_arguments(
             args.get(&d::minecraft::ArgumentType::Jvm)
@@ -1182,7 +1293,7 @@ pub async fn launch_minecraft(
             authlib_injector_path.as_deref(),
             &version_jar,
             *memory,
-            Vec::from(java_args),
+            java_args,
             &java_version.architecture,
             &quick_play_type,
             quick_play_version,
@@ -1334,6 +1445,12 @@ pub async fn launch_minecraft(
         .friends_socket
         .update_status(Some(instance.name.clone()))
         .await;
+
+    tracing::info!(
+        instance_id = %instance.id,
+        "Prepared the launch in {} ms",
+        launch_started.elapsed().as_millis()
+    );
 
     // Create Minecraft child by inserting it into the state
     // This also spawns the process and prepares the subsequent processes

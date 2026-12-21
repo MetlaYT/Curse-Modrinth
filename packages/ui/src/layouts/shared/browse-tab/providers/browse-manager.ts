@@ -2,6 +2,7 @@ import type { Labrinth } from '@modrinth/api-client'
 import type { Component, ComputedRef, MaybeRef, Ref, ShallowRef } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 
+import type { ProjectSource } from '#ui/components/base/ProjectSourceIcon.vue'
 import { createContext } from '#ui/providers/create-context'
 import type { FilterType, FilterValue, SortType } from '#ui/utils/search'
 
@@ -58,6 +59,8 @@ export interface BrowseManagerContext {
 	showProjectTypeTabs: ComputedRef<boolean>
 
 	variant: 'app' | 'web'
+	/** Catalog the results come from, shown as an icon on every result card. */
+	projectSource?: ProjectSource
 
 	getCardActions?: (
 		result: Labrinth.Search.v3.ResultSearchProject,

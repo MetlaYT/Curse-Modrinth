@@ -879,7 +879,6 @@ const settingsActions = provideSettingsActions({
 	openFeatureFlags: () => appSettingsModal.value?.showFeatureFlags(),
 	openSyncedOptions: () => appSettingsModal.value?.showSyncedOptions(),
 	openInstanceDefaults: (tab) => appSettingsModal.value?.showInstanceDefaults(tab),
-	openIntegrations: (tab) => appSettingsModal.value?.showIntegrations(tab),
 })
 
 watch(incompatibilityWarningModal, (modal) => {

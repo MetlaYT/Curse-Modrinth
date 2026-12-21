@@ -127,6 +127,7 @@ import {
 import { useAppEvent } from '@/composables/use-app-event'
 import { useAppSettings } from '@/composables/use-app-settings.ts'
 import { handleSevereError } from '@/composables/use-error.js'
+import { useSource } from '@/composables/use-source'
 import { useInstanceConsole } from '@/composables/useInstanceConsole'
 import InstanceSettingsModal from '@/features/instances/settings-modal/index.vue'
 import { trackEvent } from '@/helpers/analytics'
@@ -204,6 +205,7 @@ const messages = defineMessages({
 })
 
 const router = useRouter()
+const { catalogPath } = useSource()
 const displayedInstanceRoute = shallowRef(router.currentRoute.value)
 watch(
 	() => router.currentRoute.value,
@@ -718,7 +720,7 @@ async function browseContent(projectType?: string) {
 	const currentInstance = instance.value
 	if (!currentInstance || currentInstance.quarantined) return
 	await router.push({
-		path: `/browse/${projectType ?? (currentInstance.loader === 'vanilla' ? 'resourcepack' : 'mod')}`,
+		path: catalogPath(projectType ?? (currentInstance.loader === 'vanilla' ? 'resourcepack' : 'mod')),
 		query: { i: currentInstance.id },
 	})
 }

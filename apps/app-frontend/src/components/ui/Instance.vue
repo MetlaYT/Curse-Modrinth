@@ -21,6 +21,7 @@ import { useRouter } from 'vue-router'
 
 import { useAppEvent } from '@/composables/use-app-event'
 import { handleSevereError } from '@/composables/use-error.js'
+import { useSource } from '@/composables/use-source'
 import { trackEvent } from '@/helpers/analytics'
 import { install_existing_instance, install_pack_to_existing_instance } from '@/helpers/install'
 import { getInstanceIconUrl, kill, run } from '@/helpers/instance'
@@ -70,6 +71,7 @@ const installing = computed(() => props.instance.install_stage.includes('install
 const installed = computed(() => props.instance.install_stage === 'installed')
 
 const router = useRouter()
+const { catalogPath } = useSource()
 
 const seeInstance = async () => {
 	await router.push(`/instance/${encodeURIComponent(props.instance.id)}`)
@@ -137,7 +139,7 @@ const openFolder = async () => {
 const addContent = async () => {
 	if (props.instance.quarantined || installing.value || modLoading.value) return
 	await router.push({
-		path: `/browse/${props.instance.loader === 'vanilla' ? 'datapack' : 'mod'}`,
+		path: catalogPath(props.instance.loader === 'vanilla' ? 'datapack' : 'mod'),
 		query: { i: props.instance.id },
 	})
 }

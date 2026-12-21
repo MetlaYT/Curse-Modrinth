@@ -185,12 +185,7 @@
 				<Button type="base" :disabled="elyByLoading" @click="closeElyByModal">
 					{{ formatMessage(messages.cancel) }}
 				</Button>
-				<Button
-					type="colored"
-					color="brand"
-					:disabled="elyByLoading"
-					@click="submitElyByLogin"
-				>
+				<Button type="colored" color="brand" :disabled="elyByLoading" @click="submitElyByLogin">
 					<SpinnerIcon v-if="elyByLoading" class="animate-spin" />
 					<LogInIcon v-else />
 					{{ formatMessage(messages.elyBySignIn) }}
@@ -216,16 +211,17 @@ import {
 	Button,
 	defineMessages,
 	IconButton,
-	Input,
 	injectNotificationManager,
+	Input,
 	NewModal,
 	useVIntl,
 } from '@modrinth/ui'
+import { arrayBufferToBase64 } from '@modrinth/utils'
 import type { Ref } from 'vue'
 import { computed, onUnmounted, ref } from 'vue'
 
-import { useAppEvent } from '@/composables/use-app-event'
 import CurseModrinthIcon from '@/components/brand/CurseModrinthIcon.vue'
+import { useAppEvent } from '@/composables/use-app-event'
 import { handleSevereError } from '@/composables/use-error.js'
 import { trackEvent } from '@/helpers/analytics'
 import {
@@ -236,9 +232,9 @@ import {
 	set_default_user,
 	users,
 } from '@/helpers/auth'
-import { getPlayerHeadUrl } from '@/helpers/rendering/player-head'
+import { generatePlayerHeadBlob, getPlayerHeadUrl } from '@/helpers/rendering/player-head'
 import type { Skin } from '@/helpers/skins'
-import { get_available_skins } from '@/helpers/skins'
+import { get_available_skins, normalize_skin_texture } from '@/helpers/skins'
 
 const { formatMessage } = useVIntl()
 const { handleError } = injectNotificationManager()
@@ -269,7 +265,9 @@ const elyByError = ref('')
 const defaultUser = ref<string | undefined>()
 const equippedSkin = ref<Skin | null>(null)
 const equippedHeadUrl = ref<string>()
+const elyByHeadUrls = ref<Record<string, string>>({})
 let headRequest = 0
+let elyByHeadsRequest = 0
 
 async function updateHeadUrl(skin: Skin | null) {
 	const request = ++headRequest
@@ -281,9 +279,49 @@ async function updateHeadUrl(skin: Skin | null) {
 	else equippedHeadUrl.value = url
 }
 
+function revokeElyByHeads() {
+	Object.values(elyByHeadUrls.value).forEach((url) => URL.revokeObjectURL(url))
+	elyByHeadUrls.value = {}
+}
+
+async function getElyByHeadUrl(account: MinecraftCredential) {
+	const name = encodeURIComponent(account.profile.name)
+	const texture = await normalize_skin_texture(`https://skinsystem.ely.by/skins/${name}.png`)
+	const blob = await generatePlayerHeadBlob(`data:image/png;base64,${arrayBufferToBase64(texture)}`)
+	return URL.createObjectURL(blob)
+}
+
+/**
+ * Renders the heads of Ely.by accounts through the app backend, since Ely.by
+ * textures cannot be read by the webview directly.
+ */
+async function updateElyByHeads(list: MinecraftCredential[]) {
+	const request = ++elyByHeadsRequest
+	const heads: Record<string, string> = {}
+	await Promise.all(
+		list
+			.filter((account) => account.provider === 'elyby')
+			.map(async (account) => {
+				try {
+					heads[account.profile.id] = await getElyByHeadUrl(account)
+				} catch (error) {
+					console.debug(`No Ely.by skin for ${account.profile.name}:`, error)
+				}
+			}),
+	)
+	if (request !== elyByHeadsRequest) {
+		Object.values(heads).forEach((url) => URL.revokeObjectURL(url))
+		return
+	}
+	revokeElyByHeads()
+	elyByHeadUrls.value = heads
+}
+
 onUnmounted(() => {
 	headRequest++
+	elyByHeadsRequest++
 	if (equippedHeadUrl.value) URL.revokeObjectURL(equippedHeadUrl.value)
+	revokeElyByHeads()
 })
 
 async function refreshValues() {
@@ -291,6 +329,7 @@ async function refreshValues() {
 	const userList = await users().catch(handleError)
 	accounts.value = Array.isArray(userList) ? [...userList] : []
 	accounts.value.sort((a, b) => (a.profile?.name ?? '').localeCompare(b.profile?.name ?? ''))
+	void updateElyByHeads(accounts.value)
 
 	try {
 		const skins = await get_available_skins()
@@ -341,7 +380,10 @@ const avatarUrl = computed(() => {
 			return `https://mc-heads.net/avatar/${equippedSkin.value.texture_key}/128`
 		}
 	}
-	if (selectedAccount.value?.profile?.id && selectedAccount.value.provider !== 'elyby') {
+	if (selectedAccount.value?.provider === 'elyby') {
+		return elyByHeadUrls.value[selectedAccount.value.profile.id] ?? STEVE_HEAD_URL
+	}
+	if (selectedAccount.value?.profile?.id) {
 		return `https://mc-heads.net/avatar/${selectedAccount.value.profile.id}/128`
 	}
 	return STEVE_HEAD_URL
@@ -352,12 +394,9 @@ function getAccountAvatarUrl(account: MinecraftCredential) {
 		if (equippedSkin.value?.texture_key && equippedHeadUrl.value) {
 			return equippedHeadUrl.value
 		}
-		if (account.provider === 'elyby') {
-			return STEVE_HEAD_URL
-		}
 	}
 	if (account.provider === 'elyby') {
-		return STEVE_HEAD_URL
+		return elyByHeadUrls.value[account.profile.id] ?? STEVE_HEAD_URL
 	}
 	return `https://mc-heads.net/avatar/${account.profile.id}/128`
 }

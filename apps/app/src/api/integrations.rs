@@ -18,7 +18,8 @@ use sha1_smol::Sha1;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 use tauri::Manager;
 use tauri::Runtime;
 use theseus::prelude::*;
@@ -30,6 +31,7 @@ const CURSEFORGE_PUBLIC_API: &str = "https://api.curse.tools/v1";
 const CURSEFORGE_BUILTIN_API_KEY: &str =
     "$2a$10$IgM/OHGnhCgPfrToKFlExeMlhc1O81zuIDhcxUxMXMsevMyDwMM/S";
 const MINECRAFT_GAME_ID: u64 = 432;
+const CURSEFORGE_API_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_JSON_BYTES: usize = 16 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES: usize = 4 * 1024 * 1024 * 1024;
 
@@ -54,25 +56,40 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
             ai_set_api_key,
             ai_clear_api_key,
             ai_chat,
-            curseforge_has_api_key,
-            curseforge_has_custom_api_key,
-            curseforge_set_api_key,
-            curseforge_clear_api_key,
             curseforge_search,
             curseforge_get_mod,
+            curseforge_get_mods,
+            curseforge_get_changelog,
             curseforge_get_categories,
             curseforge_get_files,
             curseforge_get_file,
             curseforge_install_file,
+            curseforge_update_file,
+            curseforge_find_updates,
             curseforge_prepare_modpack,
         ])
         .build()
 }
 
+/// Shared so that requests reuse open connections instead of paying for a new
+/// TLS handshake each time.
+static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+
 fn http_client() -> Result<reqwest::Client> {
+    if let Some(client) = HTTP_CLIENT.get() {
+        return Ok(client.clone());
+    }
+    let client = build_http_client()?;
+    Ok(HTTP_CLIENT.get_or_init(|| client).clone())
+}
+
+/// Has no limit on the whole request, because large files take minutes on slow
+/// connections. A connection that stops sending data is dropped instead.
+fn build_http_client() -> Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
         .user_agent(theseus::launcher_user_agent())
-        .timeout(Duration::from_secs(90))
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(60))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             let url = attempt.url();
             let secure = url.scheme() == "https"
@@ -249,61 +266,9 @@ fn normalize_api_key(value: &str) -> Result<String> {
     Ok(trimmed.to_string())
 }
 
-#[tauri::command]
-pub async fn curseforge_has_api_key<R: Runtime>(
-    app: tauri::AppHandle<R>,
-) -> Result<bool> {
-    Ok(custom_curseforge_key(&app)?.is_some()
-        || !CURSEFORGE_BUILTIN_API_KEY.is_empty())
-}
-
-#[tauri::command]
-pub async fn curseforge_has_custom_api_key<R: Runtime>(
-    app: tauri::AppHandle<R>,
-) -> Result<bool> {
-    Ok(custom_curseforge_key(&app)?.is_some())
-}
-
-#[tauri::command]
-pub async fn curseforge_set_api_key<R: Runtime>(
-    app: tauri::AppHandle<R>,
-    api_key: String,
-) -> Result<()> {
-    let api_key = normalize_api_key(&api_key)?;
-    let response = http_client()?
-        .get(format!("{CURSEFORGE_API}/games/{MINECRAFT_GAME_ID}"))
-        .header("x-api-key", &api_key)
-        .header("Accept", "application/json")
-        .send()
-        .await
-        .context("unable to reach the CurseForge API")?;
-    let status = response.status();
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        let detail = body.chars().take(300).collect::<String>();
-        bail!("CurseForge rejected the API key (HTTP {status}): {detail}");
-    }
-    set_secret(&app, "curseforge_api_key", &api_key)
-}
-
-#[tauri::command]
-pub async fn curseforge_clear_api_key<R: Runtime>(
-    app: tauri::AppHandle<R>,
-) -> Result<()> {
-    clear_secret(&app, "curseforge_api_key")
-}
-
-fn custom_curseforge_key<R: Runtime>(
-    app: &tauri::AppHandle<R>,
-) -> Result<Option<String>> {
-    get_secret(app, "curseforge_api_key")
-}
-
-fn curseforge_key<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<Option<String>> {
-    Ok(custom_curseforge_key(app)?.or_else(|| {
-        (!CURSEFORGE_BUILTIN_API_KEY.is_empty())
-            .then(|| CURSEFORGE_BUILTIN_API_KEY.to_string())
-    }))
+fn curseforge_key() -> Option<String> {
+    (!CURSEFORGE_BUILTIN_API_KEY.is_empty())
+        .then(|| CURSEFORGE_BUILTIN_API_KEY.to_string())
 }
 
 fn curseforge_endpoints(key: Option<String>) -> Vec<(&'static str, Option<String>)> {
@@ -328,16 +293,17 @@ fn curseforge_response_json(status: reqwest::StatusCode, body: &[u8]) -> Result<
 }
 
 async fn curseforge_get<R: Runtime>(
-    app: &tauri::AppHandle<R>,
+    _app: &tauri::AppHandle<R>,
     path: &str,
     params: &[(&str, String)],
 ) -> Result<Value> {
-    let endpoints = curseforge_endpoints(curseforge_key(app)?);
+    let endpoints = curseforge_endpoints(curseforge_key());
     let client = http_client()?;
     let last_index = endpoints.len() - 1;
     for (index, (base, key)) in endpoints.iter().enumerate() {
         let mut request = client
             .get(format!("{base}{path}"))
+            .timeout(CURSEFORGE_API_TIMEOUT)
             .header("Accept", "application/json");
         if let Some(key) = key {
             request = request.header("x-api-key", key);
@@ -366,16 +332,17 @@ async fn curseforge_get<R: Runtime>(
 }
 
 async fn curseforge_post<R: Runtime>(
-    app: &tauri::AppHandle<R>,
+    _app: &tauri::AppHandle<R>,
     path: &str,
     body: Value,
 ) -> Result<Value> {
-    let endpoints = curseforge_endpoints(curseforge_key(app)?);
+    let endpoints = curseforge_endpoints(curseforge_key());
     let client = http_client()?;
     let last_index = endpoints.len() - 1;
     for (index, (base, key)) in endpoints.iter().enumerate() {
         let mut request = client
             .post(format!("{base}{path}"))
+            .timeout(CURSEFORGE_API_TIMEOUT)
             .header("Accept", "application/json")
             .json(&body);
         if let Some(key) = key {
@@ -541,6 +508,39 @@ pub async fn curseforge_get_mod<R: Runtime>(
     curseforge_get(&app, &format!("/mods/{mod_id}"), &[]).await
 }
 
+/// Loads several projects with one request per 100 projects.
+#[tauri::command]
+pub async fn curseforge_get_mods<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    mod_ids: Vec<u64>,
+) -> Result<Vec<Value>> {
+    let mut mods = Vec::with_capacity(mod_ids.len());
+    for chunk in mod_ids.chunks(100) {
+        let mut response =
+            curseforge_post(&app, "/mods", json!({ "modIds": chunk })).await?;
+        if let Some(Value::Array(data)) = response.get_mut("data").map(Value::take) {
+            mods.extend(data);
+        }
+    }
+    Ok(mods)
+}
+
+/// Returns the changelog of a file as HTML.
+#[tauri::command]
+pub async fn curseforge_get_changelog<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    mod_id: u64,
+    file_id: u64,
+) -> Result<String> {
+    let response = curseforge_get(
+        &app,
+        &format!("/mods/{mod_id}/files/{file_id}/changelog"),
+        &[],
+    )
+    .await?;
+    Ok(value_str(&response, "data").unwrap_or_default().to_string())
+}
+
 #[tauri::command]
 pub async fn curseforge_get_categories<R: Runtime>(
     app: tauri::AppHandle<R>,
@@ -587,24 +587,34 @@ pub async fn curseforge_get_file<R: Runtime>(
     curseforge_file_info(&app, mod_id, file_id).await
 }
 
-#[tauri::command]
-pub async fn curseforge_install_file<R: Runtime>(
-    app: tauri::AppHandle<R>,
-    instance_id: String,
-    mod_id: u64,
-    file_id: u64,
-    project_type: String,
-) -> Result<String> {
-    let project_type = match project_type.as_str() {
+fn parse_curseforge_project_type(project_type: &str) -> Result<ProjectType> {
+    Ok(match project_type {
         "mod" => ProjectType::Mod,
         "datapack" => ProjectType::DataPack,
         "resourcepack" => ProjectType::ResourcePack,
         "shader" | "shaderpack" => ProjectType::ShaderPack,
         other => bail!("unsupported CurseForge project type: {other}"),
-    };
+    })
+}
 
-    let mod_data = curseforge_get(&app, &format!("/mods/{mod_id}"), &[])
-        .await?
+/// Downloads a CurseForge file, checks it, adds it to the instance through the
+/// regular content system and records its CurseForge origin.
+async fn install_curseforge_file<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    instance_id: &str,
+    mod_id: u64,
+    file_id: u64,
+    project_type: &str,
+) -> Result<String> {
+    let content_type = parse_curseforge_project_type(project_type)?;
+
+    let started = Instant::now();
+    let mod_path = format!("/mods/{mod_id}");
+    let (mod_response, file) = tokio::try_join!(
+        curseforge_get(app, &mod_path, &[]),
+        curseforge_file_info(app, mod_id, file_id),
+    )?;
+    let mod_data = mod_response
         .get("data")
         .cloned()
         .ok_or_else(|| anyhow::anyhow!("CurseForge project not found"))?;
@@ -618,7 +628,6 @@ pub async fn curseforge_install_file<R: Runtime>(
         );
     }
 
-    let file = curseforge_file_info(&app, mod_id, file_id).await?;
     ensure!(
         value_u64(&file, "modId") == Some(mod_id),
         "the selected file does not belong to this project"
@@ -626,7 +635,7 @@ pub async fn curseforge_install_file<R: Runtime>(
     if file.get("isAvailable") == Some(&Value::Bool(false)) {
         bail!("This CurseForge file is not available for download");
     }
-    let download_url = resolve_download_url(&app, mod_id, file_id, &file)
+    let download_url = resolve_download_url(app, mod_id, file_id, &file)
         .await?
         .ok_or_else(|| {
             anyhow::anyhow!(
@@ -634,38 +643,297 @@ pub async fn curseforge_install_file<R: Runtime>(
             )
         })?;
 
+    let info_loaded = started.elapsed();
     let (bytes, temporary) = download_file(&download_url).await?;
-    if let Some(expected) = file.pointer("/hashes/sha1").and_then(Value::as_str) {
-        ensure!(
-            sha1_hex(&bytes).eq_ignore_ascii_case(expected),
-            "downloaded file failed its SHA-1 integrity check"
-        );
-    }
-    if let Some(expected_size) = value_u64(&file, "fileLength") {
-        ensure!(
-            bytes.len() as u64 == expected_size,
-            "downloaded file has an unexpected size"
-        );
+    let downloaded = started.elapsed();
+    let sha1 = sha1_hex(&bytes);
+    let checked = (|| -> Result<()> {
+        if let Some(expected) = file.pointer("/hashes/sha1").and_then(Value::as_str) {
+            ensure!(
+                sha1.eq_ignore_ascii_case(expected),
+                "downloaded file failed its SHA-1 integrity check"
+            );
+        }
+        if let Some(expected_size) = value_u64(&file, "fileLength") {
+            ensure!(
+                bytes.len() as u64 == expected_size,
+                "downloaded file has an unexpected size"
+            );
+        }
+        Ok(())
+    })();
+    if let Err(error) = checked {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
     }
 
     let file_name = safe_download_name(
         value_str(&file, "fileName").unwrap_or("curseforge-download"),
         "curseforge-download",
     );
-    let named = temporary.with_file_name(format!(
-        "curseforge-{}-{}-{}",
-        mod_id, file_id, file_name
+    let directory = temporary.with_file_name(format!(
+        "curseforge-{mod_id}-{file_id}-{}",
+        rand_suffix()
     ));
+    std::fs::create_dir_all(&directory)?;
+    let named = directory.join(&file_name);
     std::fs::rename(&temporary, &named)?;
 
     let installed = theseus::instance::add_project_from_path(
-        &instance_id,
+        instance_id,
         &named,
-        Some(project_type),
+        Some(content_type),
     )
     .await;
-    let _ = std::fs::remove_file(&named);
-    installed.map_err(Into::into)
+    let _ = std::fs::remove_dir_all(&directory);
+    let installed = installed?;
+    tracing::info!(
+        "Installed {file_name} from CurseForge ({} bytes): info {} ms, download {} ms, adding {} ms",
+        bytes.len(),
+        info_loaded.as_millis(),
+        (downloaded - info_loaded).as_millis(),
+        (started.elapsed() - downloaded).as_millis()
+    );
+
+    let origin = CurseForgeOrigin {
+        project_id: mod_id,
+        file_id,
+        project_type: project_type.to_string(),
+        project_name: value_str(&mod_data, "name").unwrap_or(&file_name).to_string(),
+        project_slug: value_str(&mod_data, "slug").map(str::to_string),
+        icon_url: mod_data
+            .pointer("/logo/thumbnailUrl")
+            .or_else(|| mod_data.pointer("/logo/url"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        file_name: file_name.clone(),
+        display_name: value_str(&file, "displayName").unwrap_or(&file_name).to_string(),
+        release_type: value_u64(&file, "releaseType")
+            .and_then(|value| u8::try_from(value).ok())
+            .unwrap_or(1),
+        date_published: value_str(&file, "fileDate").map(str::to_string),
+    };
+    if let Err(error) = theseus::instance::record_curseforge_origin(&sha1, &origin).await {
+        tracing::warn!("Failed to record CurseForge origin of {file_name}: {error}");
+    }
+
+    Ok(installed)
+}
+
+#[tauri::command]
+pub async fn curseforge_install_file<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    instance_id: String,
+    mod_id: u64,
+    file_id: u64,
+    project_type: String,
+) -> Result<String> {
+    install_curseforge_file(&app, &instance_id, mod_id, file_id, &project_type).await
+}
+
+/// Replaces an installed CurseForge file with another file of the same
+/// CurseForge project, keeping it disabled if it was disabled.
+#[tauri::command]
+pub async fn curseforge_update_file<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    instance_id: String,
+    project_path: String,
+    mod_id: u64,
+    file_id: u64,
+    project_type: String,
+) -> Result<String> {
+    let installed =
+        install_curseforge_file(&app, &instance_id, mod_id, file_id, &project_type).await?;
+    if installed == project_path {
+        return Ok(installed);
+    }
+    theseus::instance::remove_project(&instance_id, &project_path).await?;
+    if project_path.ends_with(".disabled") {
+        return Ok(theseus::instance::toggle_disable_project(
+            &instance_id,
+            &installed,
+            Some(false),
+        )
+        .await?);
+    }
+    Ok(installed)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurseForgeInstalledFile {
+    hash: String,
+    project_id: u64,
+    file_id: u64,
+    project_type: String,
+    release_type: Option<u8>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurseForgeAvailableUpdate {
+    hash: String,
+    project_id: u64,
+    file_id: u64,
+    display_name: String,
+    file_name: String,
+    release_type: u8,
+    file_date: Option<String>,
+}
+
+const CURSEFORGE_LOADER_NAMES: &[(&str, u64)] =
+    &[("forge", 1), ("fabric", 4), ("quilt", 5), ("neoforge", 6)];
+
+/// Loaders whose files an instance with `loader` can run. Quilt runs Fabric
+/// mods as well.
+fn compatible_curseforge_loaders(loader: &str) -> &'static [&'static str] {
+    match loader {
+        "forge" => &["forge"],
+        "neoforge" => &["neoforge"],
+        "fabric" => &["fabric"],
+        "quilt" => &["quilt", "fabric"],
+        _ => &[],
+    }
+}
+
+/// Picks the newest file of the project that fits the instance and is not
+/// less stable than the installed file.
+fn pick_curseforge_update(
+    installed: &CurseForgeInstalledFile,
+    files: &[Value],
+    game_version: &str,
+    loader: &str,
+) -> Option<CurseForgeAvailableUpdate> {
+    let max_release_type = installed.release_type.unwrap_or(1).max(1);
+    files
+        .iter()
+        .filter(|file| value_u64(file, "modId") == Some(installed.project_id))
+        .filter(|file| file.get("isAvailable") != Some(&Value::Bool(false)))
+        .filter(|file| file.get("isServerPack") != Some(&Value::Bool(true)))
+        .filter(|file| {
+            value_u64(file, "releaseType")
+                .is_some_and(|release_type| release_type <= u64::from(max_release_type))
+        })
+        .filter(|file| {
+            let versions: Vec<String> = file
+                .get("gameVersions")
+                .and_then(Value::as_array)
+                .map(|values| {
+                    values
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_lowercase)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !versions.iter().any(|version| version == &game_version.to_lowercase()) {
+                return false;
+            }
+            if installed.project_type != "mod" {
+                return true;
+            }
+            let file_loaders: Vec<&str> = CURSEFORGE_LOADER_NAMES
+                .iter()
+                .map(|(name, _)| *name)
+                .filter(|name| versions.iter().any(|version| version == name))
+                .collect();
+            file_loaders.is_empty()
+                || file_loaders
+                    .iter()
+                    .any(|name| compatible_curseforge_loaders(loader).contains(name))
+        })
+        .filter_map(|file| Some((value_u64(file, "id")?, file)))
+        .filter(|(id, _)| *id > installed.file_id)
+        .max_by_key(|(id, _)| *id)
+        .map(|(id, file)| CurseForgeAvailableUpdate {
+            hash: installed.hash.clone(),
+            project_id: installed.project_id,
+            file_id: id,
+            display_name: value_str(file, "displayName")
+                .or_else(|| value_str(file, "fileName"))
+                .unwrap_or_default()
+                .to_string(),
+            file_name: value_str(file, "fileName").unwrap_or_default().to_string(),
+            release_type: value_u64(file, "releaseType")
+                .and_then(|value| u8::try_from(value).ok())
+                .unwrap_or(1),
+            file_date: value_str(file, "fileDate").map(str::to_string),
+        })
+}
+
+/// Looks for newer files of CurseForge projects on CurseForge itself, for the
+/// game version and loader of the instance.
+#[tauri::command]
+pub async fn curseforge_find_updates<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    game_version: String,
+    loader: String,
+    files: Vec<CurseForgeInstalledFile>,
+) -> Result<Vec<CurseForgeAvailableUpdate>> {
+    let mut updates = Vec::new();
+    let mut failures = 0;
+    let total = files.len();
+    let mut files = files.into_iter();
+    loop {
+        let batch: Vec<_> = files.by_ref().take(8).collect();
+        if batch.is_empty() {
+            break;
+        }
+        let mut tasks = tokio::task::JoinSet::new();
+        for installed in batch {
+            let app = app.clone();
+            let game_version = game_version.clone();
+            let loader = loader.clone();
+            tasks.spawn(async move {
+                let mut params = vec![
+                    ("gameVersion", game_version.clone()),
+                    ("pageSize", "50".to_string()),
+                ];
+                if installed.project_type == "mod"
+                    && let Some((_, loader_type)) = CURSEFORGE_LOADER_NAMES
+                        .iter()
+                        .find(|(name, _)| *name == loader)
+                    && loader != "quilt"
+                {
+                    params.push(("modLoaderType", loader_type.to_string()));
+                }
+                let response = curseforge_get(
+                    &app,
+                    &format!("/mods/{}/files", installed.project_id),
+                    &params,
+                )
+                .await?;
+                let files = response
+                    .get("data")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                Ok::<_, CommandError>(pick_curseforge_update(
+                    &installed,
+                    &files,
+                    &game_version,
+                    &loader,
+                ))
+            });
+        }
+        while let Some(result) = tasks.join_next().await {
+            match result {
+                Ok(Ok(update)) => updates.extend(update),
+                Ok(Err(error)) => {
+                    failures += 1;
+                    tracing::warn!("Failed to check CurseForge updates: {error:?}");
+                }
+                Err(error) => {
+                    failures += 1;
+                    tracing::warn!("CurseForge update check task failed: {error}");
+                }
+            }
+        }
+    }
+    if total > 0 && failures == total {
+        bail!("Could not reach CurseForge to check for updates");
+    }
+    Ok(updates)
 }
 
 #[derive(Deserialize)]
@@ -991,6 +1259,50 @@ pub async fn curseforge_prepare_modpack<R: Runtime>(
                 "server": if manifest_file.required { "required" } else { "optional" }
             }
         }));
+
+        let content_type = match class_id {
+            Some(6) => Some("mod"),
+            Some(12) => Some("resourcepack"),
+            Some(6552) => Some("shader"),
+            Some(6945) => Some("datapack"),
+            _ => None,
+        };
+        if let (Some(content_type), Some(sha1)) = (
+            content_type,
+            file_info.pointer("/hashes/sha1").and_then(Value::as_str),
+        ) {
+            let origin = CurseForgeOrigin {
+                project_id: manifest_file.project_id,
+                file_id: manifest_file.file_id,
+                project_type: content_type.to_string(),
+                project_name: project
+                    .and_then(|project| value_str(project, "name"))
+                    .unwrap_or(&file_name)
+                    .to_string(),
+                project_slug: project
+                    .and_then(|project| value_str(project, "slug"))
+                    .map(str::to_string),
+                icon_url: project
+                    .and_then(|project| {
+                        project
+                            .pointer("/logo/thumbnailUrl")
+                            .or_else(|| project.pointer("/logo/url"))
+                    })
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                file_name: file_name.clone(),
+                display_name: value_str(file_info, "displayName")
+                    .unwrap_or(&file_name)
+                    .to_string(),
+                release_type: value_u64(file_info, "releaseType")
+                    .and_then(|value| u8::try_from(value).ok())
+                    .unwrap_or(1),
+                date_published: value_str(file_info, "fileDate").map(str::to_string),
+            };
+            if let Err(error) = theseus::instance::record_curseforge_origin(sha1, &origin).await {
+                tracing::warn!("Failed to record CurseForge origin of {file_name}: {error}");
+            }
+        }
     }
 
     let mut dependencies = serde_json::Map::new();
